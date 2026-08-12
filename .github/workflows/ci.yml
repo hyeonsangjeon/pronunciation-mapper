@@ -84,6 +84,13 @@ jobs:
           --fail-under 1.0
           --output evals/results/offline-ci.json
 
+      - name: Measure candidate ranking
+        run: >-
+          python benchmarks/benchmark_candidates.py
+          --terms 10000
+          --repeats 20
+          > evals/results/candidate-benchmark.json
+
       - name: Build wheel
         run: python -m build --wheel
 
@@ -102,5 +109,6 @@ jobs:
           path: |
             dist/*.whl
             evals/results/offline-ci.json
+            evals/results/candidate-benchmark.json
           if-no-files-found: error
           retention-days: 7

@@ -8,6 +8,7 @@ include evals/cases.jsonl
 include evals/vocabulary.json
 include examples/db_terms.json
 include examples/v2_quickstart.py
+recursive-include benchmarks *.py
 recursive-include docs *.md
 include docs/index.html
 include docs/script.js

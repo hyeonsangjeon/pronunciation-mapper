@@ -386,6 +386,48 @@ pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</sp
           </article>
         </div>
 
+        <div class="setup-stack reveal">
+          <article class="code-card">
+            <div class="code-card-header">
+              <div>
+                <span class="code-card-label">Bounded batch</span>
+                <strong>입력 순서를 보존하는 제한 동시 실행</strong>
+              </div>
+              <button class="copy-button" type="button" data-copy-target="batch-code" aria-label="배치 API 예제 복사">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
+                <span>복사</span>
+              </button>
+            </div>
+            <pre id="batch-code"><code><span class="code-keyword">import</span> asyncio
+<span class="code-keyword">from</span> pronunciation_mapper <span class="code-keyword">import</span> AgenticPronunciationMapper
+
+<span class="code-keyword">async def</span> <span class="code-function">main</span>():
+    queries = [<span class="code-string">"트랜잭숑 로그"</span>, <span class="code-string">"커스터머 조회"</span>, <span class="code-string">"서버 상태"</span>]
+    <span class="code-keyword">async with</span> AgenticPronunciationMapper(
+        [<span class="code-string">"transaction"</span>, <span class="code-string">"log"</span>, <span class="code-string">"customer"</span>, <span class="code-string">"server"</span>],
+        custom_mappings={<span class="code-string">"로그"</span>: <span class="code-string">"log"</span>, <span class="code-string">"커스터머"</span>: <span class="code-string">"customer"</span>, <span class="code-string">"서버"</span>: <span class="code-string">"server"</span>},
+    ) <span class="code-keyword">as</span> mapper:
+        results = <span class="code-keyword">await</span> mapper.rewrite_many(queries, max_concurrency=<span class="code-number">4</span>)
+
+    <span class="code-keyword">for</span> query, result <span class="code-keyword">in</span> zip(queries, results, strict=<span class="code-keyword">True</span>):
+        <span class="code-function">print</span>(f<span class="code-string">"{query} -&gt; {result.rewritten_text}"</span>)
+
+asyncio.run(main())
+
+<span class="code-comment"># 성공적인 Foundry 판정 예시</span>
+<span class="code-comment"># 트랜잭숑 로그 -&gt; transaction log</span>
+<span class="code-comment"># 커스터머 조회 -&gt; customer 조회</span>
+<span class="code-comment"># 서버 상태 -&gt; server 상태</span></code></pre>
+          </article>
+          <div class="info-callout">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+            <div>
+              <p><strong>문장을 한 prompt로 합치지 않습니다.</strong> 문장별 <code>RewriteResult</code>와 실패 범위를 유지하고 semaphore로 동시에 실행할 요청만 제한합니다. Batch 입력은 기본 256개까지 받습니다.</p>
+              <p class="info-callout-secondary">후보 계산은 RapidFuzz와 메모리 LRU를 사용합니다. 정규화된 token과 ranking은 cache key/value로 남으므로 민감 환경에서는 <code>candidate_cache_size=0</code>으로 끄세요. Provider 응답과 문장 전체는 cache하지 않습니다.</p>
+            </div>
+          </div>
+        </div>
+
         <div class="fallback-strip reveal">
           <div>
             <span class="fallback-label">provider 실패 정책</span>
@@ -453,13 +495,13 @@ pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</sp
               </button>
             </div>
             <div>
-              <code id="azure-command">python evals/run_v2.py --provider azure</code>
+              <code id="azure-command">python evals/run_v2.py --provider azure --concurrency 4</code>
               <button class="copy-icon-button" type="button" data-copy-target="azure-command" aria-label="Foundry 평가 명령 복사">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
               </button>
             </div>
             <div>
-              <code id="ollama-command">python evals/run_v2.py --provider ollama</code>
+              <code id="ollama-command">python evals/run_v2.py --provider ollama --concurrency 2</code>
               <button class="copy-icon-button" type="button" data-copy-target="ollama-command" aria-label="Ollama 평가 명령 복사">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
               </button>

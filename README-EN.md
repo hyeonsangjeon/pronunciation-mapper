@@ -103,10 +103,44 @@ Provider: azure-foundry
 
 Exact aliases are applied locally. Ambiguous phonetic candidates are selected by the configured provider, so confidence, latency, usage, and `keep`/`abstain` decisions may vary. Use `result.to_dict()` when you need the full decision trace.
 
+For multiple independent sentences, use bounded concurrency without combining their text into one prompt. The default batch limit is 256 sentences and can be changed with `max_batch_size`:
+
+```python
+import asyncio
+
+from pronunciation_mapper import AgenticPronunciationMapper
+
+
+async def main():
+    queries = ["트랜잭숑 로그", "커스터머 조회", "서버 상태"]
+    async with AgenticPronunciationMapper(
+        ["transaction", "customer", "server", "log"],
+        custom_mappings={"커스터머": "customer", "서버": "server", "로그": "log"},
+    ) as mapper:
+        results = await mapper.rewrite_many(queries, max_concurrency=4)
+        for query, result in zip(queries, results, strict=True):
+            print(f"{query} -> {result.rewritten_text}")
+
+
+asyncio.run(main())
+```
+
+Example output after successful decisions:
+
+```text
+트랜잭숑 로그 -> transaction log
+커스터머 조회 -> customer 조회
+서버 상태 -> server 상태
+```
+
+The deterministic mapper offers `map_sentences()` for local batches. Candidate ranking uses RapidFuzz while preserving the normalized Levenshtein metric, and keeps up to 1,024 deterministic rankings in an in-memory LRU by default. Mapping updates invalidate this cache. Provider outputs and full sentences are not cached, but normalized lexical tokens and their deterministic rankings remain in process memory as LRU keys and values. Set `candidate_cache_size=0` when sensitive tokens must not be retained, inspect `candidate_cache_info()`, or call `clear_candidate_cache()`.
+
+Unicode NFC normalization is enabled by default for composed/decomposed Hangul parity. Use `unicode_normalization="NFKC"` to opt into compatibility normalization such as fullwidth ASCII, or `None` to preserve code points. Punctuation and emoji are not removed. Both options are available on V1 and V2 constructors.
+
 Factory-created providers are closed by the mapper context manager. Injected custom providers and clients remain caller-owned. Defaults bound untrusted work to 4,096 input characters, 64 lexical spans, and 256 characters per token. Foundry requests use a 30-second timeout, one retry, and a 2,048-token output cap. Ollama requests use a 30-second timeout, disable thinking mode, and cap output at 2,048 tokens. Each limit is configurable.
 
 Korean number normalization is intentionally conservative. Explicit units/counters and long spoken identifiers are normalized, while ambiguous ordinary expressions such as `일일이` and `천만 다행` are preserved.
 
 The original `PronunciationMapper` class and CLI commands remain available and never require network credentials.
 
-See the [documentation index](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/README.md), [changelog](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/CHANGELOG.md), [V2 architecture document](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/V2_ARCHITECTURE.md), [V2.0.1 release record](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/releases/v2.0.1.md), the [GitHub Actions and external-tenant Foundry OIDC setup](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/CI_SETUP.md), and the full Korean [README](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/README.md).
+See the [documentation index](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/README.md), [similar-repository review](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/SIMILAR_REPOSITORY_REVIEW.md), [changelog](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/CHANGELOG.md), [V2 architecture document](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/V2_ARCHITECTURE.md), [V2.0.1 release record](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/releases/v2.0.1.md), the [GitHub Actions and external-tenant Foundry OIDC setup](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/CI_SETUP.md), and the full Korean [README](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/README.md).

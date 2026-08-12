@@ -4,7 +4,25 @@
 
 ## [Unreleased]
 
-릴리스 이후 변경 사항은 여기에 기록합니다.
+### Added
+
+- 입력 순서를 보존하고 provider 요청 수를 제한하는 비동기 `rewrite_many()`와 동기 `map_sentences()` batch API.
+- 후보 ranking LRU의 크기 설정, hit/miss 확인, 명시적 초기화 API.
+- 기본 NFC와 선택형 NFKC/비활성화를 지원하는 Unicode normalization 정책.
+- 유사 ASR/G2P/query-rewrite 저장소 조사, 채택 근거와 후속 항목을 기록한 기술 문서와 재현 benchmark.
+
+### Changed
+
+- normalized Levenshtein 결과는 유지하면서 후보 거리 계산을 RapidFuzz 구현으로 가속.
+- vocabulary와 mapping 파생 index를 immutable snapshot으로 완성한 뒤 원자적으로 게시하고 bulk mapping 추가 시 한 번만 재구축.
+- offline/Foundry/Ollama eval runner가 bounded batch API와 `--concurrency`를 사용하고 report에 동시성 설정을 기록.
+
+### Fixed
+
+- 짧은 canonical term(`a`, `id`)이 오탈자 내부에 우연히 포함되면 V1/V2 후보 생성 전체가 차단되던 문제.
+- vocabulary 밖 target을 가진 mapping이 정상 발음 후보까지 오염하던 문제.
+- mapping 갱신과 후보 읽기가 겹칠 때 부분 index 순회로 실패할 수 있던 문제.
+- Foundry의 `incomplete`·`failed`·`cancelled` 응답이 유효한 JSON만 있으면 정상 결정으로 적용될 수 있던 문제.
 
 ## [2.0.1] - 2026-07-17
 

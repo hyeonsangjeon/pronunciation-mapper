@@ -2,8 +2,8 @@
 
 - 상태: Accepted
 - 최초 기준일: 2026-07-16
-- 최종 검토일: 2026-07-17
-- 구현 기준: `v2.0.1` released
+- 최종 검토일: 2026-08-13
+- 구현 기준: `v2.0.1` 이후 Unreleased
 
 ## 1. 문제 재정의
 
@@ -58,8 +58,13 @@ sequenceDiagram
 - 자모/발음 정규화
 - canonical 및 모든 alias 발음의 normalized edit-distance top‑K
 - 보수적인 한국어 숫자 정규화
+- 기본 NFC와 선택형 NFKC Unicode normalization
+- RapidFuzz 기반 normalized Levenshtein과 bounded candidate LRU
+- mapping 갱신 시 한 번에 게시하는 immutable index snapshot
 
 모델에는 전체 DB vocabulary를 보내지 않습니다. 각 lexical span의 최대 `top_k` 후보만 전송합니다. 이는 비용·context 크기·정보 노출·hallucination surface를 동시에 줄입니다.
+
+Candidate cache는 정규화된 lexical token을 key로, 결정적인 로컬 ranking을 value로 메모리에 저장합니다. Provider 응답·오류·문장 전체는 저장하지 않고 mapping이 바뀌면 cache를 무효화합니다. 민감한 token을 process memory에 남기지 않아야 하면 `candidate_cache_size=0`으로 끕니다. 여러 mapping은 `add_custom_mappings()`로 먼저 전부 검증한 뒤 index를 한 번만 재구축할 수 있습니다.
 
 ### 2.2 Decision agent
 
@@ -111,12 +116,15 @@ V2 core는 Microsoft Foundry(이전 Azure AI Foundry)의 **project-scoped Respon
 - SDK: `azure-ai-projects` 2.x
 - auth: `azure-identity`; 개발 `DefaultAzureCredential`, 운영 Managed Identity 권장
 - transport guard: 기본 timeout 30초, retry 1회, output 2,048 token
+- response guard: terminal status가 `completed`인 응답만 output JSON 파싱
 
 이 경로를 선택한 이유는 project-scoped model/tool/governance surface와 Responses API를 사용하면서도, prompt와 JSON schema를 코드에 함께 버전 관리할 수 있기 때문입니다. V2는 매 요청에 독립적인 ephemeral decision을 사용하므로 conversation이나 persisted agent definition이 필요하지 않습니다.
 
 `AIProjectClient.get_openai_client()`는 Entra credential이 연결된 OpenAI-compatible Python client를 반환합니다. 이 구현에서 `openai` 패키지는 Azure wire client이며 OpenAI provider 또는 `OPENAI_API_KEY` 사용을 뜻하지 않습니다.
 
 factory가 생성한 credential/project/transport client는 mapper/provider context manager가 종료합니다. 외부에서 주입한 credential/client는 caller-owned로 간주해 닫지 않습니다.
+
+`incomplete`, `failed`, `cancelled`, 아직 진행 중인 status는 유효한 JSON처럼 보이는 `output_text`가 있더라도 정상 결정으로 적용하지 않습니다. Incomplete reason과 failed error code처럼 사전에 허용한 비민감 enum만 오류에 포함하고 provider message나 raw output은 기록하지 않습니다.
 
 관련 공식 문서:
 
@@ -175,6 +183,12 @@ V2에는 OpenAI API key 또는 Anthropic key를 요구하는 adapter가 없습�
 
 `heuristic` fallback의 confidence는 모델 confidence와 같은 보정값이 아닙니다. 결과의 `distance`와 `fallback_used`를 함께 봐야 합니다.
 
+### 4.1 제한 동시성 batch
+
+`rewrite_many(texts, max_concurrency=4, max_batch_size=256)`는 각 문장을 독립 `rewrite()`로 실행하고 입력 순서대로 `RewriteResult`를 반환합니다. Batch는 provider 호출 전에 전체 type과 크기를 검증하고, semaphore는 동시에 실행할 문장 수를 제한합니다. 하나의 예상 밖 예외가 발생하면 아직 끝나지 않은 sibling task를 취소하고 drain하지만, `asyncio.to_thread()`에서 이미 시작된 동기 Foundry HTTP 호출 자체는 끝까지 실행될 수 있습니다.
+
+여러 원문을 하나의 prompt로 합치지 않으므로 문장별 input/token/span 상한, trace와 fallback 의미가 그대로 유지됩니다. 장시간 offline backfill용 Azure Global Batch는 배포·지연·파일 계약이 다른 별도 기능으로 취급합니다.
+
 ## 5. 관측성과 개인정보
 
 `RewriteResult`는 provider/model, span decision, latency, usage, fallback 여부와 진단 코드를 반환합니다. 애플리케이션은 이를 OpenTelemetry span이나 기존 로그 시스템에 연결할 수 있습니다.
@@ -207,7 +221,7 @@ Foundry tracing을 연결할 경우 trace가 prompt/tool argument를 기록할 �
 - provider별 token/compute cost
 - V1 golden set regression
 
-`evals/run_v2.py`는 동일 case set을 offline fallback, Azure, Ollama에서 실행해 결과를 비교합니다. Foundry cloud evaluation과 LLM judge는 규모가 커진 뒤 task adherence나 safety의 보조 지표로 사용할 수 있습니다.
+`evals/run_v2.py`는 동일 case set을 offline fallback, Azure, Ollama에서 제한 동시성으로 실행해 결과를 비교하고 concurrency 설정을 report metadata에 기록합니다. Foundry cloud evaluation과 LLM judge는 규모가 커진 뒤 task adherence나 safety의 보조 지표로 사용할 수 있습니다.
 
 - [Foundry evaluation](https://learn.microsoft.com/en-us/azure/foundry/how-to/evaluate-generative-ai-app)
 - [Foundry evaluation results](https://learn.microsoft.com/en-us/azure/foundry/how-to/evaluate-results)
@@ -252,13 +266,17 @@ async with AgenticPronunciationMapper(
 - external-tenant Foundry live integration test(local Entra CLI session)
 - GitHub OIDC workflow와 `ci-` 임시 deployment cleanup guard 구현·정적 검증
 - 실제 Foundry 결과 수와 fallback rate를 분리한 release gate
+- RapidFuzz 후보 검색, bounded LRU와 atomic index snapshot
+- 문장별 bounded batch API와 Foundry terminal-status 검증
 
 최신 검증 수치와 release 작업은 [V2.0.1 릴리스 기록](releases/v2.0.1.md)에, V2 최초 공개 증빙은 [V2.0.0 릴리스 기록](releases/v2.0.0.md)에 보존합니다.
 GitHub-hosted OIDC end-to-end 실행은 repository Environment와 Entra federation 구성 후 완료할 운영 작업입니다.
 
 ## 9. 다음 단계
 
-- 대규모 vocabulary용 BK-tree/ANN 후보 인덱스
+- 수십만 vocabulary용 trie/BK-tree/ANN shortlist와 recall benchmark
+- 유형별 normalization trace와 전화번호·날짜·시간·수치 stage
+- 선택형 KSS 한국어 G2P backend의 golden-set 비교
 - 모호한 짧은 한글 숫자를 위한 별도 bounded numeric candidate/resolver
 - Ollama embedding을 의미 보조 신호로 추가하되 발음 후보와 분리
 - 승인 기반 feedback dataset과 mapping promotion workflow

@@ -53,6 +53,7 @@ def test_release_gate_accepts_a_clean_provider_run():
         ("fail_under", float("nan"), "--fail-under"),
         ("max_fallback_rate", 1.01, "--max-fallback-rate"),
         ("min_provider_results", -1, "--min-provider-results"),
+        ("concurrency", 0, "--concurrency"),
     ],
 )
 def test_release_gate_rejects_invalid_limits(field, value, message):
@@ -60,6 +61,7 @@ def test_release_gate_rejects_invalid_limits(field, value, message):
         fail_under=1.0,
         max_fallback_rate=1.0,
         min_provider_results=0,
+        concurrency=4,
     )
     setattr(args, field, value)
 
@@ -83,6 +85,7 @@ def test_report_metadata_records_reproducible_inputs_without_endpoint(tmp_path, 
         fail_under=1.0,
         max_fallback_rate=0.0,
         min_provider_results=1,
+        concurrency=4,
     )
 
     metadata = build_report_metadata(args, [{"model": "gpt-4o"}])
@@ -92,6 +95,7 @@ def test_report_metadata_records_reproducible_inputs_without_endpoint(tmp_path, 
         "provider": "azure",
         "models": ["gpt-4o"],
         "credential_mode": "AzureCliCredential",
+        "concurrency": 4,
     }
     assert metadata["inputs"]["cases"]["sha256"] == hashlib.sha256(
         cases.read_bytes()

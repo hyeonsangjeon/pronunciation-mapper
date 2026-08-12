@@ -148,6 +148,55 @@ fallback: False
 
 이 예제에서 exact mapping과 숫자 변환은 로컬에서 처리되고, 발음 후보인 `트랜잭숑 → transaction`은 Foundry가 후보 ID를 선택합니다. 모델이 `keep` 또는 `abstain`을 선택하면 해당 입력은 그대로 보존될 수 있습니다.
 
+### 여러 문장을 제한된 동시성으로 처리
+
+온라인 요청을 하나의 큰 prompt로 합치지 않고 문장별 `RewriteResult`와 실패 범위를 유지합니다. `max_concurrency`는 동시에 실행할 provider 요청 수이며 결과 순서는 입력 순서와 같습니다. 한 번에 받는 문장은 기본 256개까지이고 `max_batch_size`로 조절합니다.
+
+```python
+import asyncio
+
+from pronunciation_mapper import AgenticPronunciationMapper
+
+
+async def main():
+    queries = ["트랜잭숑 로그", "커스터머 조회", "서버 상태"]
+    async with AgenticPronunciationMapper(
+        ["transaction", "customer", "server", "log"],
+        custom_mappings={"커스터머": "customer", "서버": "server", "로그": "log"},
+    ) as mapper:
+        results = await mapper.rewrite_many(queries, max_concurrency=4)
+        for query, result in zip(queries, results, strict=True):
+            print(f"{query} -> {result.rewritten_text}")
+
+
+asyncio.run(main())
+```
+
+성공적인 Foundry 판정의 출력 예시:
+
+```text
+트랜잭숑 로그 -> transaction log
+커스터머 조회 -> customer 조회
+서버 상태 -> server 상태
+```
+
+V1 로컬 API도 전체 입력을 먼저 검증하고 순서대로 처리하는 `map_sentences()`를 제공합니다.
+
+```python
+from pronunciation_mapper import PronunciationMapper
+
+mapper = PronunciationMapper(
+    ["customer", "server"],
+    custom_mappings={"고객": "customer", "서버": "server"},
+)
+outputs = mapper.map_sentences(["고객 조회", "서버 상태"])
+print(outputs)
+```
+
+```text
+['customer 조회', 'server 상태']
+```
+
 ### Ollama — 명시적 선택
 
 ```python
@@ -180,6 +229,24 @@ provider: ollama
 
 이미 event loop가 실행 중이면 `rewrite_sync()` 대신 `await rewrite()`를 사용해야 합니다.
 factory가 만든 provider는 mapper context manager가 종료합니다. 직접 주입한 custom provider/client의 수명은 호출자가 관리합니다.
+
+## 대형 vocabulary와 Unicode
+
+후보 거리 계산은 기존 normalized Levenshtein 의미를 유지하면서 RapidFuzz의 C++ 구현을 사용합니다. 반복 후보 조회는 기본 1,024개까지 메모리 LRU에 보관하며 mapping을 추가하면 자동으로 무효화됩니다. Provider 응답과 문장 전체는 cache하지 않지만, 정규화된 lexical token과 결정적 ranking은 LRU key/value로 process memory에 남습니다. 민감한 입력을 메모리에도 보관하지 않아야 하는 환경에서는 `candidate_cache_size=0`을 사용하세요.
+
+```python
+from pronunciation_mapper import PronunciationMapper
+
+db_terms = ["customer", "transaction", "server"]
+mapper = PronunciationMapper(db_terms, candidate_cache_size=2048)
+mapper.rank_candidates("트랜잭숑")
+mapper.rank_candidates("트랜잭숑")
+
+print(mapper.candidate_cache_info())
+mapper.clear_candidate_cache()
+```
+
+입력과 vocabulary는 기본적으로 Unicode NFC로 정규화해 분해형 한글도 같은 용어로 처리합니다. Fullwidth ASCII 등 compatibility 문자를 합치려면 `unicode_normalization="NFKC"`, 원문 code point를 그대로 유지하려면 `None`을 선택합니다. 이 옵션과 `candidate_cache_size`는 V1·V2 생성자에서 모두 사용할 수 있습니다. 구두점과 emoji는 제거하지 않습니다.
 
 ## 결과 계약
 
@@ -251,8 +318,8 @@ python -m pytest -q
 python evals/run_v2.py --provider offline
 
 # 실제 환경에서 opt-in
-python evals/run_v2.py --provider azure
-python evals/run_v2.py --provider ollama
+python evals/run_v2.py --provider azure --concurrency 4
+python evals/run_v2.py --provider ollama --concurrency 2
 ```
 
 배포 전에는 최소한 exact accuracy, false rewrite rate, abstention 품질, latency, provider 실패율을 비교하세요. 자동 LLM judge보다 이 도메인의 golden mapping exact match를 1차 release gate로 두는 편이 적합합니다.
@@ -265,6 +332,7 @@ python evals/run_v2.py --provider ollama
 - [변경 기록](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/CHANGELOG.md)
 - [V2.0.1 릴리스 기록](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/releases/v2.0.1.md)
 - [V2 아키텍처와 마이그레이션](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/V2_ARCHITECTURE.md)
+- [유사 저장소 조사와 적용 기록](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/SIMILAR_REPOSITORY_REVIEW.md)
 - [아키텍처 결정 기록](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/decisions/README.md)
 - [GitHub Actions와 외부 tenant Foundry OIDC 설정](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/docs/CI_SETUP.md)
 - [V2 eval dataset](https://github.com/hyeonsangjeon/pronunciation-mapper/blob/main/evals/cases.jsonl)

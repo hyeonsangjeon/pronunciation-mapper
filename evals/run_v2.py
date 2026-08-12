@@ -31,14 +31,28 @@ class OfflineProvider:
     model = "deterministic-fallback"
 
     async def decide(self, request):
-        raise ProviderUnavailableError("offline eval intentionally uses deterministic fallback")
+        raise ProviderUnavailableError(
+            "offline eval intentionally uses deterministic fallback"
+        )
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Pronunciation Mapper V2 golden-set evaluation")
-    parser.add_argument("--provider", choices=["offline", "azure", "ollama"], default="offline")
+    parser = argparse.ArgumentParser(
+        description="Pronunciation Mapper V2 golden-set evaluation"
+    )
+    parser.add_argument(
+        "--provider", choices=["offline", "azure", "ollama"], default="offline"
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        help="maximum number of concurrent rewrite requests (default: 4)",
+    )
     parser.add_argument("--cases", type=Path, default=ROOT / "evals" / "cases.jsonl")
-    parser.add_argument("--vocabulary", type=Path, default=ROOT / "evals" / "vocabulary.json")
+    parser.add_argument(
+        "--vocabulary", type=Path, default=ROOT / "evals" / "vocabulary.json"
+    )
     parser.add_argument("--fail-under", type=float, default=1.0)
     parser.add_argument(
         "--max-fallback-rate",
@@ -115,6 +129,8 @@ def validate_gate_args(args):
             raise SystemExit(f"--{option} must be between 0 and 1")
     if args.min_provider_results < 0:
         raise SystemExit("--min-provider-results must be at least 0")
+    if args.concurrency < 1:
+        raise SystemExit("--concurrency must be at least 1")
 
 
 def build_report_metadata(args, rows):
@@ -139,6 +155,7 @@ def build_report_metadata(args, rows):
             "provider": args.provider,
             "models": sorted({row["model"] for row in rows if row["model"]}),
             "credential_mode": _credential_mode(args.provider),
+            "concurrency": args.concurrency,
         },
         "release_gate": {
             "fail_under": args.fail_under,
@@ -212,8 +229,11 @@ async def run(args):
 
     rows = []
     try:
-        for case in cases:
-            result = await mapper.rewrite(case["input"])
+        results = await mapper.rewrite_many(
+            (case["input"] for case in cases),
+            max_concurrency=args.concurrency,
+        )
+        for case, result in zip(cases, results, strict=True):
             passed = result.rewritten_text == case["expected"]
             rows.append(
                 {
@@ -248,8 +268,12 @@ async def run(args):
     metrics = {
         "case_count": len(rows),
         "exact_accuracy": passed_count / len(rows) if rows else 0.0,
-        "false_rewrite_rate": false_rewrites / len(preserve_rows) if preserve_rows else 0.0,
-        "fallback_rate": sum(row["fallback_used"] for row in rows) / len(rows) if rows else 0.0,
+        "false_rewrite_rate": false_rewrites / len(preserve_rows)
+        if preserve_rows
+        else 0.0,
+        "fallback_rate": sum(row["fallback_used"] for row in rows) / len(rows)
+        if rows
+        else 0.0,
         "provider_result_count": provider_result_count,
         "latency_p50_ms": round(statistics.median(latencies), 3) if latencies else 0.0,
         "latency_p95_ms": round(percentile(latencies, 0.95), 3),
@@ -264,7 +288,9 @@ async def run(args):
 
     output_path = args.output
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    output_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
     for row in rows:

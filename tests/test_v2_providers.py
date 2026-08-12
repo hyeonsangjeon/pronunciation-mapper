@@ -45,6 +45,7 @@ class FakeFoundryResponses:
     def create(self, **kwargs):
         self.kwargs = kwargs
         return SimpleNamespace(
+            status="completed",
             output_text=json.dumps(DECISION),
             usage={"input_tokens": 11, "output_tokens": 7, "total_tokens": 18},
         )
@@ -208,6 +209,77 @@ class TestProviderAdapters(unittest.IsolatedAsyncioTestCase):
             await provider.decide(request_fixture())
         provider._ensure_client.assert_not_called()
 
+    async def test_foundry_rejects_non_completed_response_statuses(self):
+        for status, expected_error in (
+            (None, InvalidProviderOutputError),
+            ("incomplete", InvalidProviderOutputError),
+            ("failed", InvalidProviderOutputError),
+            ("cancelled", ProviderUnavailableError),
+            ("queued", ProviderUnavailableError),
+            ("in_progress", ProviderUnavailableError),
+        ):
+            with self.subTest(status=status):
+                client = FakeFoundryClient()
+                client.responses.create = Mock(
+                    return_value=SimpleNamespace(
+                        status=status,
+                        output_text=json.dumps(DECISION),
+                    )
+                )
+                provider = AzureFoundryProvider(model="deployment", client=client)
+
+                with self.assertRaises(expected_error):
+                    await provider.decide(request_fixture())
+
+    async def test_foundry_classifies_failed_status_without_exposing_messages(self):
+        for code, expected_error in (
+            ("server_error", ProviderUnavailableError),
+            ("rate_limit_exceeded", ProviderUnavailableError),
+            ("invalid_prompt", ProviderConfigurationError),
+        ):
+            with self.subTest(code=code):
+                client = FakeFoundryClient()
+                client.responses.create = Mock(
+                    return_value=SimpleNamespace(
+                        status="failed",
+                        error=SimpleNamespace(code=code, message="sensitive response"),
+                    )
+                )
+                provider = AzureFoundryProvider(model="deployment", client=client)
+
+                with self.assertRaises(expected_error) as raised:
+                    await provider.decide(request_fixture())
+                self.assertNotIn("sensitive response", str(raised.exception))
+
+        client = FakeFoundryClient()
+        client.responses.create = Mock(
+            return_value=SimpleNamespace(
+                status="failed",
+                error=SimpleNamespace(code="tenant-secret-fragment"),
+            )
+        )
+        provider = AzureFoundryProvider(model="deployment", client=client)
+        with self.assertRaises(ProviderConfigurationError) as raised:
+            await provider.decide(request_fixture())
+        self.assertIn("code=unknown", str(raised.exception))
+        self.assertNotIn("tenant-secret-fragment", str(raised.exception))
+
+    async def test_foundry_checks_status_before_reading_output_property(self):
+        class IncompleteResponse:
+            status = "incomplete"
+            incomplete_details = SimpleNamespace(reason="max_output_tokens")
+
+            @property
+            def output_text(self):
+                raise AssertionError("partial output must not be read")
+
+        client = FakeFoundryClient()
+        client.responses.create = Mock(return_value=IncompleteResponse())
+        provider = AzureFoundryProvider(model="deployment", client=client)
+
+        with self.assertRaisesRegex(InvalidProviderOutputError, "max_output_tokens"):
+            await provider.decide(request_fixture())
+
     async def test_foundry_forwards_transport_limits_and_closes_owned_resources(self):
         FakeCredential.instances.clear()
         FakeProjectClient.instances.clear()
@@ -346,7 +418,11 @@ class TestProviderAdapters(unittest.IsolatedAsyncioTestCase):
 
     async def test_invalid_response_shapes_are_output_errors(self):
         foundry_client = SimpleNamespace(
-            responses=SimpleNamespace(create=lambda **kwargs: SimpleNamespace(output_text=None))
+            responses=SimpleNamespace(
+                create=lambda **kwargs: SimpleNamespace(
+                    status="completed", output_text=None
+                )
+            )
         )
         with self.assertRaises(InvalidProviderOutputError):
             await AzureFoundryProvider(model="deployment", client=foundry_client).decide(request_fixture())
@@ -359,7 +435,9 @@ class TestProviderAdapters(unittest.IsolatedAsyncioTestCase):
         oversized["decisions"][0]["confidence"] = 10**400
         foundry_client = SimpleNamespace(
             responses=SimpleNamespace(
-                create=lambda **kwargs: SimpleNamespace(output_text=json.dumps(oversized))
+                create=lambda **kwargs: SimpleNamespace(
+                    status="completed", output_text=json.dumps(oversized)
+                )
             )
         )
         with self.assertRaises(InvalidProviderOutputError):
