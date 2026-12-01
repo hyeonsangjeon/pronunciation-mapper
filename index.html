@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="Microsoft Foundry를 기본으로 사용하는 Pronunciation Mapper V2의 한국어 빠른 시작 및 운영 가이드">
+  <meta name="description" content="Microsoft Foundry, Ollama, Apple Silicon MLX, 경량 stdio MCP 서버를 지원하는 Pronunciation Mapper V2의 한국어 빠른 시작 및 운영 가이드">
   <meta property="og:title" content="Pronunciation Mapper V2 사용 가이드">
   <meta property="og:description" content="한국어 ASR 결과를 검색 가능한 DB 용어로 안전하게 정규화하세요.">
   <meta property="og:type" content="website">
@@ -34,8 +34,8 @@
       <nav class="site-nav" id="site-nav" aria-label="주요 메뉴">
         <a href="#quickstart">빠른 시작</a>
         <a href="#workflow">작동 방식</a>
-        <a href="#providers">Provider</a>
-        <a href="#usage">API · CLI</a>
+        <a href="#providers">Provider · MCP</a>
+        <a href="#usage">API · CLI · MCP</a>
         <a href="#operations">운영</a>
         <a class="nav-github-mobile" href="https://github.com/hyeonsangjeon/pronunciation-mapper" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
@@ -55,12 +55,12 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot"></span>
-            Azure AI Foundry 기본 · Ollama 옵션
+            MCP stdio · Foundry 기본 · Ollama · Apple Silicon MLX
           </div>
           <h1>한국어 ASR를<br><span>검색 가능한 용어</span>로</h1>
           <p class="hero-description">
-            발음이 비슷한 로컬 후보를 먼저 만들고, Microsoft Foundry가 문맥에 맞는 후보 ID만 고릅니다.
-            자유 생성 대신 제한된 선택과 로컬 검증으로 검색 질의를 안전하게 정규화합니다.
+            발음이 비슷한 로컬 후보를 먼저 만들고, Microsoft Foundry·Ollama·Apple Silicon MLX가 문맥에 맞는 후보 ID만 고릅니다.
+            자유 생성 대신 제한된 선택과 로컬 검증으로 검색 질의를 안전하게 정규화하며, <code>normalize_asr_query</code> MCP stdio 서버도 제공합니다.
           </p>
           <div class="hero-actions">
             <a class="button button-primary" href="#quickstart">
@@ -76,8 +76,9 @@
           </div>
           <ul class="hero-facts" aria-label="핵심 특징">
             <li><span>✓</span> DB vocabulary 밖 생성 차단</li>
-            <li><span>✓</span> V1 API 호환</li>
-            <li><span>✓</span> OpenAI API key 불필요</li>
+            <li><span>✓</span> MCP stdio (<code>normalize_asr_query</code>)</li>
+            <li><span>✓</span> Foundry · Ollama · Apple Silicon MLX</li>
+            <li><span>✓</span> V1 API 호환 · OpenAI API key 불필요</li>
           </ul>
         </div>
 
@@ -98,7 +99,7 @@
 <span class="code-comment"># 외부 tenant라면: az login --tenant '&lt;tenant-id&gt;'</span></code></pre>
           <div class="terminal-output">
             <span class="terminal-check">✓</span>
-            <span>v2.0.1 · Python 3.10+ · Foundry Project Responses API</span>
+            <span>v2.1.0 · Python 3.10+ · MCP stdio · Foundry / Ollama / MLX</span>
           </div>
         </div>
       </div>
@@ -235,9 +236,9 @@
     <section class="section section-soft section-anchor" id="providers">
       <div class="container">
         <div class="section-heading reveal">
-          <span class="section-kicker">Provider policy</span>
-          <h2>Foundry가 기본, Ollama는 명시적 옵션</h2>
-          <p>환경 사이의 데이터 경계를 지키기 위해 Azure 장애 시 Ollama로 자동 전환하지 않습니다.</p>
+          <span class="section-kicker">Provider &amp; MCP policy</span>
+          <h2>Foundry가 기본, Ollama·MLX·MCP는 명시적 옵션</h2>
+          <p>환경 사이의 데이터 경계를 지키기 위해 Azure 장애 시 로컬 provider로 자동 전환하지 않으며, 로컬 엔드포인트는 loopback만 허용합니다.</p>
         </div>
 
         <div class="provider-grid">
@@ -272,20 +273,70 @@
               <div>
                 <div class="provider-title-row">
                   <h3>Ollama</h3>
-                  <span class="badge badge-mint">옵션</span>
+                  <span class="badge badge-mint">로컬 옵션</span>
                 </div>
-                <p>로컬 native API</p>
+                <p>로컬 native API · 프리셋 제공</p>
               </div>
             </div>
             <ul class="check-list">
+              <li>로컬 프리셋: <code>ollama-qwen3.5</code>, <code>ollama-gemma4</code></li>
               <li><code>python -m pip install 'pronunciation-mapper[ollama]'</code></li>
-              <li><code>ollama pull qwen3.5:4b</code></li>
-              <li>모델별 한국어·JSON 품질 eval 필수</li>
-              <li>모델 자동 pull 및 자동 failover 없음</li>
+              <li>기본 loopback-only SSRF 차단 (<code>localhost</code>, <code>127.0.0.1</code>, <code>[::1]</code>)</li>
+              <li>모델 자동 pull 및 Azure 자동 failover 없음</li>
             </ul>
             <div class="provider-command">
-              <code>provider="ollama"</code>
+              <code>--preset ollama-qwen3.5</code>
               <span>반드시 명시</span>
+            </div>
+          </article>
+
+          <article class="provider-card reveal">
+            <div class="provider-top">
+              <div class="provider-logo ollama-logo" aria-hidden="true">
+                <svg viewBox="0 0 32 32"><rect x="9" y="9" width="14" height="14" rx="3"/><path d="M13 5v4M19 5v4M13 23v4M19 23v4M5 13h4M5 19h4M23 13h4M23 19h4"/></svg>
+              </div>
+              <div>
+                <div class="provider-title-row">
+                  <h3>Apple Silicon MLX</h3>
+                  <span class="badge badge-mint">로컬 · stdlib</span>
+                </div>
+                <p><code>mlx_lm.server</code> 로컬 OpenAI-compatible API</p>
+              </div>
+            </div>
+            <ul class="check-list">
+              <li>로컬 프리셋: <code>mlx-qwen3.5</code>, <code>mlx-gemma4</code></li>
+              <li>순수 stdlib HTTP 클라이언트 · 추가 의존성 없음</li>
+              <li>loopback-only SSRF 차단 + 3xx 리다이렉트 차단</li>
+              <li>기본 엔드포인트 <code>http://127.0.0.1:8080/v1</code></li>
+            </ul>
+            <div class="provider-command">
+              <code>--preset mlx-qwen3.5</code>
+              <span>추가 의존성 없음</span>
+            </div>
+          </article>
+
+          <article class="provider-card reveal">
+            <div class="provider-top">
+              <div class="provider-logo ollama-logo" aria-hidden="true">
+                <svg viewBox="0 0 32 32"><circle cx="9" cy="16" r="3"/><circle cx="23" cy="10" r="3"/><circle cx="23" cy="22" r="3"/><path d="m11.8 14.8 8.4-3.6M11.8 17.2l8.4 3.6"/></svg>
+              </div>
+              <div>
+                <div class="provider-title-row">
+                  <h3>경량 stdio MCP 서버</h3>
+                  <span class="badge badge-blue">MCP stdio</span>
+                </div>
+                <p>순수 stdlib JSON-RPC 2.0 도구 서버</p>
+              </div>
+            </div>
+            <ul class="check-list">
+              <li>MCP 도구: <code>normalize_asr_query</code> (기본 <code>mode="offline"</code>)</li>
+              <li>실행 명령: <code>pronunciation-mapper-mcp</code> 또는 <code>pronunciation-mapper mcp</code></li>
+              <li>순수 stdlib JSON-RPC 2.0 · 추가 MCP SDK 불필요</li>
+              <li>에이전트 스킬 문서 <code>skills/pronunciation-mapper/SKILL.md</code> 포함</li>
+            </ul>
+            <div class="provider-command">
+              <code>pronunciation-mapper-mcp</code>
+              <span>stdio JSON-RPC 2.0</span>
             </div>
           </article>
         </div>
@@ -300,9 +351,9 @@
     <section class="section section-anchor" id="usage">
       <div class="container">
         <div class="section-heading reveal">
-          <span class="section-kicker">API & CLI</span>
-          <h2>애플리케이션에 연결하기</h2>
-          <p>비동기 Python API가 기본이며, 운영 확인과 배치 테스트에는 같은 엔진을 사용하는 CLI를 쓸 수 있습니다.</p>
+          <span class="section-kicker">API · CLI · MCP</span>
+          <h2>애플리케이션과 에이전트에 연결하기</h2>
+          <p>비동기 Python API, CLI, 경량 stdio MCP 서버(<code>normalize_asr_query</code>)가 모두 같은 bounded 엔진을 사용합니다.</p>
         </div>
 
         <div class="usage-grid">
@@ -310,6 +361,7 @@
             <div class="tab-list" role="tablist" aria-label="사용 예시">
               <button id="tab-python" role="tab" aria-selected="true" aria-controls="panel-python" tabindex="0">Python</button>
               <button id="tab-cli" role="tab" aria-selected="false" aria-controls="panel-cli" tabindex="-1">CLI</button>
+              <button id="tab-mcp" role="tab" aria-selected="false" aria-controls="panel-mcp" tabindex="-1">MCP</button>
               <button class="copy-button tab-copy" type="button" data-copy-active-panel aria-label="현재 코드 복사">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
                 <span>복사</span>
@@ -345,10 +397,31 @@ asyncio.run(main())</code></pre>
   --provider azure \
   --json
 
-<span class="code-comment"># Ollama는 provider와 model을 명시합니다.</span>
+<span class="code-comment"># 로컬 Ollama / Apple Silicon MLX 프리셋 확인 및 실행</span>
+pronunciation-mapper presets
+pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</span> --preset mlx-qwen3.5
+
+<span class="code-comment"># Ollama는 provider와 model을 명시하거나 프리셋을 사용합니다.</span>
 pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</span> \
   --provider ollama \
   --model qwen3.5:4b</code></pre>
+            </div>
+
+            <div id="panel-mcp" class="tab-panel" role="tabpanel" aria-labelledby="tab-mcp" hidden>
+              <pre><code><span class="code-comment"># 1. Claude Code (3줄 설정)</span>
+pip install pronunciation-mapper
+claude mcp add pronunciation-mapper -- pronunciation-mapper-mcp --vocab evals/vocabulary.json
+<span class="code-comment"># 도구 호출: normalize_asr_query(text="트랜잭숑 로그")</span>
+
+<span class="code-comment"># 2. Codex CLI (3줄 설정)</span>
+pip install pronunciation-mapper
+codex mcp add pronunciation-mapper -- pronunciation-mapper-mcp --vocab evals/vocabulary.json
+<span class="code-comment"># 도구 호출: normalize_asr_query(text="트랜잭숑 로그")</span>
+
+<span class="code-comment"># 3. GitHub Copilot CLI (~/.copilot/mcp-config.json 또는 /mcp add)</span>
+pip install pronunciation-mapper
+{<span class="code-json-key">"mcpServers"</span>:{<span class="code-json-key">"pronunciation-mapper"</span>:{<span class="code-json-key">"command"</span>:<span class="code-string">"pronunciation-mapper-mcp"</span>,<span class="code-json-key">"args"</span>:[<span class="code-string">"--vocab"</span>,<span class="code-string">"evals/vocabulary.json"</span>]}}}
+<span class="code-comment"># 스킬 참고: skills/pronunciation-mapper/SKILL.md</span></code></pre>
             </div>
           </div>
 
@@ -384,6 +457,48 @@ pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</sp
               <span>distance</span>
             </div>
           </article>
+        </div>
+
+        <div class="setup-stack reveal">
+          <article class="code-card">
+            <div class="code-card-header">
+              <div>
+                <span class="code-card-label">Bounded batch</span>
+                <strong>입력 순서를 보존하는 제한 동시 실행</strong>
+              </div>
+              <button class="copy-button" type="button" data-copy-target="batch-code" aria-label="배치 API 예제 복사">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
+                <span>복사</span>
+              </button>
+            </div>
+            <pre id="batch-code"><code><span class="code-keyword">import</span> asyncio
+<span class="code-keyword">from</span> pronunciation_mapper <span class="code-keyword">import</span> AgenticPronunciationMapper
+
+<span class="code-keyword">async def</span> <span class="code-function">main</span>():
+    queries = [<span class="code-string">"트랜잭숑 로그"</span>, <span class="code-string">"커스터머 조회"</span>, <span class="code-string">"서버 상태"</span>]
+    <span class="code-keyword">async with</span> AgenticPronunciationMapper(
+        [<span class="code-string">"transaction"</span>, <span class="code-string">"log"</span>, <span class="code-string">"customer"</span>, <span class="code-string">"server"</span>],
+        custom_mappings={<span class="code-string">"로그"</span>: <span class="code-string">"log"</span>, <span class="code-string">"커스터머"</span>: <span class="code-string">"customer"</span>, <span class="code-string">"서버"</span>: <span class="code-string">"server"</span>},
+    ) <span class="code-keyword">as</span> mapper:
+        results = <span class="code-keyword">await</span> mapper.rewrite_many(queries, max_concurrency=<span class="code-number">4</span>)
+
+    <span class="code-keyword">for</span> query, result <span class="code-keyword">in</span> zip(queries, results, strict=<span class="code-keyword">True</span>):
+        <span class="code-function">print</span>(f<span class="code-string">"{query} -&gt; {result.rewritten_text}"</span>)
+
+asyncio.run(main())
+
+<span class="code-comment"># 성공적인 Foundry 판정 예시</span>
+<span class="code-comment"># 트랜잭숑 로그 -&gt; transaction log</span>
+<span class="code-comment"># 커스터머 조회 -&gt; customer 조회</span>
+<span class="code-comment"># 서버 상태 -&gt; server 상태</span></code></pre>
+          </article>
+          <div class="info-callout">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+            <div>
+              <p><strong>문장을 한 prompt로 합치지 않습니다.</strong> 문장별 <code>RewriteResult</code>와 실패 범위를 유지하고 semaphore로 동시에 실행할 요청만 제한합니다. Batch 입력은 기본 256개까지 받습니다.</p>
+              <p class="info-callout-secondary">후보 계산은 RapidFuzz와 메모리 LRU를 사용합니다. 정규화된 token과 ranking은 cache key/value로 남으므로 민감 환경에서는 <code>candidate_cache_size=0</code>으로 끄세요. Provider 응답과 문장 전체는 cache하지 않습니다.</p>
+            </div>
+          </div>
         </div>
 
         <div class="fallback-strip reveal">
@@ -434,11 +549,16 @@ pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</sp
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8M9 3v5l-5 9a3 3 0 0 0 2.6 4.5h10.8A3 3 0 0 0 20 17l-5-9V3"/><path d="M7 15h10"/></svg>
             </span>
             <div>
-              <span class="section-kicker">Evaluation</span>
+              <span class="section-kicker">Evaluation · nlptutti</span>
               <h3 id="eval-title">배포 전 같은 데이터로 비교</h3>
             </div>
           </div>
-          <p>외부 연결 없는 baseline부터 실제 provider까지 순서대로 실행합니다.</p>
+          <p><code>computing-Korean-STT-error-rates</code> (<code>nlptutti</code>) 기반 오프라인 before/after CER·키워드 실측 요약입니다.</p>
+          <ul class="check-list">
+            <li><strong>Golden set (15건, V2 offline)</strong>: standard micro CER <code>0.5102 → 0.0000</code> (<code>-100.0%</code>), Keyword F1 <code>0.4444 → 1.0000</code>, False-rewrite <code>0.0000</code>, p50 <code>0.06ms</code></li>
+            <li><strong>Expanded STT benchmark (36건, V2 offline)</strong>: standard micro CER <code>0.4878 → 0.0216</code> (<code>-95.6%</code>), WER <code>0.2816 → 0.0115</code> (<code>-95.9%</code>), Keyword Recall <code>0.1852 → 0.9630</code>, Keyword F1 <code>0.3125 → 0.9811</code>, False-rewrite <code>0.0000</code>, p50 <code>0.16ms</code></li>
+          </ul>
+          <p>로컬 검증 호스트에 Ollama/<code>mlx_lm</code> 가중치가 미설치되어 라이브 로컬 LLM 지연시간은 임의 기재하지 않으며 아래 명령으로 재현 측정합니다.</p>
           <div class="eval-commands">
             <div>
               <code id="test-command">python -m pytest -q</code>
@@ -453,22 +573,42 @@ pronunciation-mapper rewrite <span class="code-string">'트랜잭숑 로그'</sp
               </button>
             </div>
             <div>
-              <code id="azure-command">python evals/run_v2.py --provider azure</code>
+              <code id="cer-command">python evals/run_stt_cer_eval.py --dataset all --provider offline</code>
+              <button class="copy-icon-button" type="button" data-copy-target="cer-command" aria-label="CER 평가 명령 복사">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
+              </button>
+            </div>
+            <div>
+              <code id="mlx-command">python evals/run_v2.py --preset mlx-qwen3.5</code>
+              <button class="copy-icon-button" type="button" data-copy-target="mlx-command" aria-label="MLX 평가 명령 복사">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
+              </button>
+            </div>
+            <div>
+              <code id="azure-command">python evals/run_v2.py --provider azure --concurrency 4</code>
               <button class="copy-icon-button" type="button" data-copy-target="azure-command" aria-label="Foundry 평가 명령 복사">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
               </button>
             </div>
             <div>
-              <code id="ollama-command">python evals/run_v2.py --provider ollama</code>
+              <code id="ollama-command">python evals/run_v2.py --provider ollama --concurrency 2</code>
               <button class="copy-icon-button" type="button" data-copy-target="ollama-command" aria-label="Ollama 평가 명령 복사">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
               </button>
             </div>
           </div>
-          <a class="text-link" href="https://github.com/hyeonsangjeon/pronunciation-mapper" target="_blank" rel="noreferrer">
-            전체 README와 소스 보기
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
-          </a>
+          <div>
+            <a class="text-link" href="https://github.com/hyeonsangjeon/computing-Korean-STT-error-rates" target="_blank" rel="noreferrer">
+              computing-Korean-STT-error-rates (nlptutti) 보기
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
+            </a>
+          </div>
+          <div>
+            <a class="text-link" href="https://github.com/hyeonsangjeon/pronunciation-mapper" target="_blank" rel="noreferrer">
+              전체 README와 소스 보기
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
+            </a>
+          </div>
         </aside>
       </div>
     </section>
