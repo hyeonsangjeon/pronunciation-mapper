@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pronunciation-mapper"
-version = "2.0.1"
-description = "Bounded agentic Korean ASR query rewriting with Microsoft Foundry and Ollama"
+version = "2.1.0"
+description = "Bounded agentic Korean ASR query rewriting with MCP, Microsoft Foundry, Ollama, and Apple Silicon MLX"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "Hyeonsang Jeon"}]
-keywords = ["ASR", "query-rewriting", "Korean", "Microsoft-Foundry", "Ollama"]
+keywords = ["ASR", "STT", "MCP", "MLX", "query-rewriting", "Korean", "Microsoft-Foundry", "Ollama"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
@@ -23,6 +23,7 @@ classifiers = [
 ]
 dependencies = [
   "jamo>=0.4.1,<0.5",
+  "rapidfuzz>=3.14,<4",
 ]
 
 [project.optional-dependencies]
@@ -34,6 +35,9 @@ foundry = [
 ollama = [
   "ollama>=0.5.3,<1",
 ]
+eval = [
+  "nlptutti>=0.0.0.24",
+]
 dev = [
   "build>=1.2,<2",
   "pytest>=8,<10",
@@ -43,6 +47,7 @@ dev = [
 
 [project.scripts]
 pronunciation-mapper = "pronunciation_mapper.cli:main"
+pronunciation-mapper-mcp = "pronunciation_mapper.mcp_server:main"
 
 [project.urls]
 Homepage = "https://hyeonsangjeon.github.io/pronunciation-mapper/"
@@ -60,3 +65,8 @@ addopts = "-ra"
 markers = [
   "integration: requires a configured live Microsoft Foundry or Ollama provider",
 ]
+
+[tool.ruff.lint]
+# Keep CI's baseline stable across Ruff minor releases. Broader rule families
+# should be adopted deliberately rather than changing when Ruff's defaults do.
+select = ["E4", "E7", "E9", "F"]

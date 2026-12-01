@@ -1,0 +1,36 @@
+{"id":"bench-alias-01","category":"exact_alias","input":"쿠버네티스 클러스터 파드 상태 조회","expected":"Kubernetes 클러스터 파드 상태 조회","should_change":true,"keywords":["Kubernetes"]}
+{"id":"bench-alias-02","category":"exact_alias","input":"포스트그레스큐엘 슬로우 쿼리 분석","expected":"PostgreSQL 슬로우 쿼리 분석","should_change":true,"keywords":["PostgreSQL"]}
+{"id":"bench-alias-03","category":"exact_alias","input":"엘라스틱서치 인덱스 샤드 복구","expected":"Elasticsearch 인덱스 샤드 복구","should_change":true,"keywords":["Elasticsearch"]}
+{"id":"bench-alias-04","category":"exact_alias","input":"몽고디비 컬렉션 백업 완료 확인","expected":"MongoDB 컬렉션 백업 완료 확인","should_change":true,"keywords":["MongoDB"]}
+{"id":"bench-fuzzy-01","category":"phonetic_fuzzy","input":"트랜잭숑 지연 알림 확인","expected":"transaction 지연 알림 확인","should_change":true,"keywords":["transaction"]}
+{"id":"bench-fuzzy-02","category":"phonetic_fuzzy","input":"쿠버네티쓰 배포 롤백 실행","expected":"Kubernetes 배포 롤백 실행","should_change":true,"keywords":["Kubernetes"]}
+{"id":"bench-fuzzy-03","category":"phonetic_fuzzy","input":"엘라스틱서취 검색 지연 확인","expected":"Elasticsearch 검색 지연 확인","should_change":true,"keywords":["Elasticsearch"]}
+{"id":"bench-fuzzy-04","category":"phonetic_fuzzy","input":"프로메테우쓰 메트릭 수집 점검","expected":"Prometheus 메트릭 수집 점검","should_change":true,"keywords":["Prometheus"]}
+{"id":"bench-fuzzy-05","category":"phonetic_fuzzy","input":"세틀먼투 배치 정산 오류","expected":"settlement 배치 정산 오류","should_change":true,"keywords":["settlement"]}
+{"id":"bench-fuzzy-06","category":"phonetic_fuzzy","input":"포스트그레스큐앨 연결 풀 상태","expected":"PostgreSQL 연결 풀 상태","should_change":true,"keywords":["PostgreSQL"]}
+{"id":"bench-fuzzy-07","category":"phonetic_fuzzy","input":"인보이쓰 재발행 요청 승인","expected":"invoice 재발행 요청 승인","should_change":true,"keywords":["invoice"]}
+{"id":"bench-fuzzy-08","category":"phonetic_fuzzy","input":"포스트그레 복제 지연 원인 조사","expected":"PostgreSQL 복제 지연 원인 조사","should_change":true,"keywords":["PostgreSQL"]}
+{"id":"bench-particle-01","category":"particle_attachment","input":"엑스피엔36 서버에서 로그를 조회","expected":"XPN36 server에서 log를 조회","should_change":true,"keywords":["XPN36","server","log"]}
+{"id":"bench-particle-02","category":"particle_attachment","input":"레디스에서 세션 만료 시간을 확인","expected":"Redis에서 세션 만료 시간을 확인","should_change":true,"keywords":["Redis"]}
+{"id":"bench-particle-03","category":"particle_attachment","input":"카프카와 그라파나에서 장애 알람 확인","expected":"Kafka와 Grafana에서 장애 알람 확인","should_change":true,"keywords":["Kafka","Grafana"]}
+{"id":"bench-particle-04","category":"particle_attachment","input":"페이먼투와 쉬핑 상태를 함께 조회","expected":"payment와 shipping 상태를 함께 조회","should_change":true,"keywords":["payment","shipping"]}
+{"id":"bench-particle-05","category":"particle_attachment","input":"도꺼에서 컨테이너 로그 수집","expected":"Docker에서 컨테이너 log 수집","should_change":true,"keywords":["Docker","log"]}
+{"id":"bench-compound-01","category":"compound_alias","input":"클라우드서버 장애 이력 조회","expected":"cloud server 장애 이력 조회","should_change":true,"keywords":["cloud","server"]}
+{"id":"bench-compound-02","category":"compound_alias","input":"도커쿠버네티스 배포 파이프라인 점검","expected":"Docker Kubernetes 배포 파이프라인 점검","should_change":true,"keywords":["Docker","Kubernetes"]}
+{"id":"bench-compound-03","category":"compound_alias","input":"신규커스터머정보와 레디스서버 상태 조회","expected":"신규customer정보와 Redis server 상태 조회","should_change":true,"keywords":["Redis","server"]}
+{"id":"bench-number-01","category":"spoken_number","input":"어카운트넘버 사삼삼오삼칠 세틀먼트 조회","expected":"account_no 433537 settlement 조회","should_change":true,"keywords":["account_no","settlement"]}
+{"id":"bench-number-02","category":"spoken_number","input":"오더아이디 팔구공일이삼 리펀드 처리","expected":"order_id 890123 refund 처리","should_change":true,"keywords":["order_id","refund"]}
+{"id":"bench-number-03","category":"spoken_number","input":"페이먼트 금액 일억 원 인보이스 발행","expected":"payment 금액 100000000 원 invoice 발행","should_change":true,"keywords":["payment","invoice"]}
+{"id":"bench-number-04","category":"spoken_number","input":"전화번호 공일공일이삼사오육칠팔이야 커스터머 정보 확인","expected":"전화번호 01012345678이야 customer 정보 확인","should_change":true,"keywords":["customer"]}
+{"id":"bench-multi-01","category":"punctuation_and_multi","input":"커스터머,  서버에서  웹훅 로그 확인!","expected":"customer,  server에서  webhook log 확인!","should_change":true,"keywords":["customer","server","webhook","log"]}
+{"id":"bench-multi-02","category":"punctuation_and_multi","input":"오어스 인증 후 그래프큐엘 API에서 테라폼과 빅쿼리 데이타베이스 조회","expected":"OAuth 인증 후 GraphQL API에서 Terraform과 BigQuery 데이터베이스 조회","should_change":true,"keywords":["OAuth","GraphQL","Terraform","BigQuery","데이터베이스"]}
+{"id":"bench-preserve-01","category":"preserve_ordinary","input":"오늘 서울 날씨와 미세먼지 알려줘","expected":"오늘 서울 날씨와 미세먼지 알려줘","should_change":false,"keywords":[]}
+{"id":"bench-preserve-02","category":"preserve_ordinary","input":"내일 오전 회의 일정을 다시 확인해 주세요","expected":"내일 오전 회의 일정을 다시 확인해 주세요","should_change":false,"keywords":[]}
+{"id":"bench-preserve-03","category":"preserve_proper_noun","input":"천국의계단 드라마 다시보기 검색","expected":"천국의계단 드라마 다시보기 검색","should_change":false,"keywords":[]}
+{"id":"bench-preserve-04","category":"preserve_proper_noun","input":"백화점 주말 행사 안내 문자 발송","expected":"백화점 주말 행사 안내 문자 발송","should_change":false,"keywords":[]}
+{"id":"bench-preserve-05","category":"preserve_identifier","input":"account_no_prod 테이블 권한 확인","expected":"account_no_prod 테이블 권한 확인","should_change":false,"keywords":["account_no_prod"]}
+{"id":"bench-preserve-06","category":"preserve_identifier","input":"customer-id schema.table 조인 결과 확인","expected":"customer-id schema.table 조인 결과 확인","should_change":false,"keywords":["customer-id","schema.table"]}
+{"id":"bench-preserve-07","category":"preserve_identifier","input":"XPN36prod 환경에서 order_id_v2 점검","expected":"XPN36prod 환경에서 order_id_v2 점검","should_change":false,"keywords":["XPN36prod","order_id_v2"]}
+{"id":"bench-preserve-08","category":"preserve_numeric_idiom","input":"변경 내역을 일일이 확인해 주세요","expected":"변경 내역을 일일이 확인해 주세요","should_change":false,"keywords":[]}
+{"id":"bench-preserve-09","category":"preserve_numeric_idiom","input":"화면 버튼 사이사이 간격이 좁아 보여요","expected":"화면 버튼 사이사이 간격이 좁아 보여요","should_change":false,"keywords":[]}
+{"id":"bench-preserve-10","category":"preserve_canonical","input":"Kubernetes 클러스터와 PostgreSQL 복제 상태 점검","expected":"Kubernetes 클러스터와 PostgreSQL 복제 상태 점검","should_change":false,"keywords":["Kubernetes","PostgreSQL"]}

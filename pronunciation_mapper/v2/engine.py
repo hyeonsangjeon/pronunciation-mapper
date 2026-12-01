@@ -3,7 +3,8 @@
 import asyncio
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from itertools import islice
 from typing import Any
 
 from pronunciation_mapper.mapper import LEXICAL_TOKEN_PATTERN, PronunciationMapper
@@ -46,10 +47,14 @@ class AgenticPronunciationMapper:
         max_input_chars: int = 4096,
         max_spans: int = 64,
         max_token_chars: int = 256,
+        candidate_cache_size: int = 1024,
+        unicode_normalization: str | None = "NFC",
     ):
-        if isinstance(minimum_confidence, bool) or not isinstance(
-            minimum_confidence, (int, float)
-        ) or not 0.0 <= minimum_confidence <= 1.0:
+        if (
+            isinstance(minimum_confidence, bool)
+            or not isinstance(minimum_confidence, (int, float))
+            or not 0.0 <= minimum_confidence <= 1.0
+        ):
             raise ValueError("minimum_confidence must be between 0 and 1")
         if fallback_strategy not in {"heuristic", "original", "raise"}:
             raise ValueError("fallback_strategy must be heuristic, original, or raise")
@@ -66,6 +71,8 @@ class AgenticPronunciationMapper:
             db_terms,
             threshold=threshold,
             custom_mappings=custom_mappings,
+            candidate_cache_size=candidate_cache_size,
+            unicode_normalization=unicode_normalization,
         )
         self.candidate_generator = CandidateGenerator(
             self.heuristic_mapper,
@@ -95,7 +102,12 @@ class AgenticPronunciationMapper:
             raise ValueError(f"text exceeds max_input_chars={self.max_input_chars}")
 
         started = time.perf_counter()
-        normalized = convert_korean_numbers_correctly(text)
+        unicode_normalized = self.heuristic_mapper.normalize_unicode(text)
+        if len(unicode_normalized) > self.max_input_chars:
+            raise ValueError(
+                f"normalized text exceeds max_input_chars={self.max_input_chars}"
+            )
+        normalized = convert_korean_numbers_correctly(unicode_normalized)
         lexical_tokens = tuple(LEXICAL_TOKEN_PATTERN.finditer(normalized))
         if len(lexical_tokens) > self.max_spans:
             raise ValueError(f"text exceeds max_spans={self.max_spans}")
@@ -105,7 +117,9 @@ class AgenticPronunciationMapper:
             )
         spans = self.candidate_generator.generate(normalized)
         diagnostics = []
-        if normalized != text:
+        if unicode_normalized != text:
+            diagnostics.append("unicode-normalization-applied")
+        if normalized != unicode_normalized:
             diagnostics.append("number-normalization-applied")
 
         selected: dict[str, Candidate | None] = {}
@@ -205,16 +219,91 @@ class AgenticPronunciationMapper:
             diagnostics=tuple(diagnostics),
         )
 
+    async def rewrite_many(
+        self,
+        texts: Iterable[str],
+        *,
+        max_concurrency: int = 4,
+        max_batch_size: int = 256,
+    ) -> tuple[RewriteResult, ...]:
+        """여러 문장을 제한된 동시성으로 재작성하고 입력 순서를 보존합니다."""
+        if (
+            isinstance(max_concurrency, bool)
+            or not isinstance(max_concurrency, int)
+            or max_concurrency < 1
+        ):
+            raise ValueError("max_concurrency must be a positive integer")
+        if (
+            isinstance(max_batch_size, bool)
+            or not isinstance(max_batch_size, int)
+            or max_batch_size < 1
+        ):
+            raise ValueError("max_batch_size must be a positive integer")
+        if isinstance(texts, (str, bytes)):
+            raise TypeError("texts must be an iterable of strings, not str or bytes")
+        try:
+            iterator = iter(texts)
+        except TypeError as error:
+            raise TypeError("texts must be an iterable of strings") from error
+        batch = tuple(islice(iterator, max_batch_size + 1))
+        if len(batch) > max_batch_size:
+            raise ValueError(f"texts exceeds max_batch_size={max_batch_size}")
+        if any(not isinstance(text, str) for text in batch):
+            raise TypeError("texts must contain only strings")
+        if not batch:
+            return ()
+
+        semaphore = asyncio.Semaphore(max_concurrency)
+
+        async def rewrite_one(text: str) -> RewriteResult:
+            async with semaphore:
+                return await self.rewrite(text)
+
+        tasks = [asyncio.create_task(rewrite_one(text)) for text in batch]
+        try:
+            return tuple(await asyncio.gather(*tasks))
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+
     def rewrite_sync(self, text: str) -> RewriteResult:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             return asyncio.run(self.rewrite(text))
-        raise RuntimeError("rewrite_sync cannot run inside an event loop; use 'await rewrite(...)'")
+        raise RuntimeError(
+            "rewrite_sync cannot run inside an event loop; use 'await rewrite(...)'"
+        )
 
     def map_sentence(self, sentence: str) -> str:
         """동기 애플리케이션을 위한 간단한 문자열 projection."""
         return self.rewrite_sync(sentence).rewritten_text
+
+    def map_sentences(
+        self,
+        sentences: Iterable[str],
+        *,
+        max_concurrency: int = 4,
+        max_batch_size: int = 256,
+    ) -> list[str]:
+        """동기 애플리케이션을 위한 순서 보존 batch 문자열 projection."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            results = asyncio.run(
+                self.rewrite_many(
+                    sentences,
+                    max_concurrency=max_concurrency,
+                    max_batch_size=max_batch_size,
+                )
+            )
+            return [result.rewritten_text for result in results]
+        raise RuntimeError(
+            "map_sentences cannot run inside an event loop; "
+            "use 'await rewrite_many(...)'"
+        )
 
     def close(self) -> None:
         """이 mapper가 factory로 만든 provider 리소스를 해제합니다."""
@@ -250,7 +339,9 @@ class AgenticPronunciationMapper:
         await self.aclose()
         return False
 
-    def _validate_response(self, response: ProviderResponse, spans: list[CandidateSpan]) -> None:
+    def _validate_response(
+        self, response: ProviderResponse, spans: list[CandidateSpan]
+    ) -> None:
         if not isinstance(response, ProviderResponse):
             raise InvalidProviderOutputError("provider must return ProviderResponse")
         if not isinstance(response.provider, str) or not response.provider:
@@ -262,7 +353,9 @@ class AgenticPronunciationMapper:
         for key, value in response.usage.items():
             if not isinstance(key, str):
                 raise InvalidProviderOutputError("provider usage keys must be strings")
-            if isinstance(value, bool) or not isinstance(value, (int, float, str, type(None))):
+            if isinstance(value, bool) or not isinstance(
+                value, (int, float, str, type(None))
+            ):
                 raise InvalidProviderOutputError(
                     "provider usage values have an unsupported type"
                 )
@@ -280,15 +373,25 @@ class AgenticPronunciationMapper:
         received = set()
         for selection in response.selections:
             if not isinstance(selection, ProviderSelection):
-                raise InvalidProviderOutputError("each selection must be ProviderSelection")
+                raise InvalidProviderOutputError(
+                    "each selection must be ProviderSelection"
+                )
             if not isinstance(selection.span_id, str) or not selection.span_id:
-                raise InvalidProviderOutputError("selection span_id must be a non-empty string")
+                raise InvalidProviderOutputError(
+                    "selection span_id must be a non-empty string"
+                )
             if selection.span_id not in expected or selection.span_id in received:
-                raise InvalidProviderOutputError("provider returned an unknown or duplicate span_id")
+                raise InvalidProviderOutputError(
+                    "provider returned an unknown or duplicate span_id"
+                )
             if not isinstance(selection.action, DecisionAction):
-                raise InvalidProviderOutputError("selection action must be DecisionAction")
+                raise InvalidProviderOutputError(
+                    "selection action must be DecisionAction"
+                )
             if not isinstance(selection.reason_code, ReasonCode):
-                raise InvalidProviderOutputError("selection reason_code must be ReasonCode")
+                raise InvalidProviderOutputError(
+                    "selection reason_code must be ReasonCode"
+                )
             if isinstance(selection.confidence, bool) or not isinstance(
                 selection.confidence, (int, float)
             ):
@@ -299,15 +402,22 @@ class AgenticPronunciationMapper:
                 )
 
             if selection.action is DecisionAction.REPLACE:
-                if not isinstance(selection.candidate_id, str) or not selection.candidate_id:
+                if (
+                    not isinstance(selection.candidate_id, str)
+                    or not selection.candidate_id
+                ):
                     raise InvalidProviderOutputError("replace requires a candidate_id")
                 candidate = self._candidate_by_id(
                     span_by_id[selection.span_id], selection.candidate_id
                 )
                 if candidate is None:
-                    raise InvalidProviderOutputError("candidate_id is not allowed for this span")
+                    raise InvalidProviderOutputError(
+                        "candidate_id is not allowed for this span"
+                    )
             elif selection.candidate_id is not None:
-                raise InvalidProviderOutputError("keep/abstain must use a null candidate_id")
+                raise InvalidProviderOutputError(
+                    "keep/abstain must use a null candidate_id"
+                )
             received.add(selection.span_id)
 
         if received != expected or len(response.selections) != len(expected):
@@ -358,13 +468,24 @@ class AgenticPronunciationMapper:
             or not candidate.canonical_terms
             or any(term not in db_terms for term in candidate.canonical_terms)
         ):
-            raise InvalidProviderOutputError("candidate is outside the canonical DB vocabulary")
+            raise InvalidProviderOutputError(
+                "candidate is outside the canonical DB vocabulary"
+            )
 
     @staticmethod
-    def _candidate_by_id(span: CandidateSpan, candidate_id: str | None) -> Candidate | None:
+    def _candidate_by_id(
+        span: CandidateSpan, candidate_id: str | None
+    ) -> Candidate | None:
         if candidate_id is None:
             return None
-        return next((candidate for candidate in span.candidates if candidate.id == candidate_id), None)
+        return next(
+            (
+                candidate
+                for candidate in span.candidates
+                if candidate.id == candidate_id
+            ),
+            None,
+        )
 
     @staticmethod
     def _applied(
@@ -387,14 +508,18 @@ class AgenticPronunciationMapper:
         )
 
     @staticmethod
-    def _render(text: str, spans: tuple[CandidateSpan, ...], selected: dict[str, Candidate | None]) -> str:
+    def _render(
+        text: str,
+        spans: tuple[CandidateSpan, ...],
+        selected: dict[str, Candidate | None],
+    ) -> str:
         parts = []
         cursor = 0
         for span in spans:
             candidate = selected.get(span.id)
             if candidate is None:
                 continue
-            parts.append(text[cursor:span.start])
+            parts.append(text[cursor : span.start])
             parts.append(candidate.replacement)
             cursor = span.end
         parts.append(text[cursor:])

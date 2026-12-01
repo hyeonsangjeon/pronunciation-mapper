@@ -2,7 +2,11 @@
 
 from dataclasses import replace
 
-from pronunciation_mapper.mapper import LEXICAL_TOKEN_PATTERN, PronunciationMapper, split_korean_particle
+from pronunciation_mapper.mapper import (
+    LEXICAL_TOKEN_PATTERN,
+    PronunciationMapper,
+    split_korean_particle,
+)
 
 from .models import Candidate, CandidateSpan
 
@@ -42,23 +46,25 @@ class CandidateGenerator:
         self.candidate_threshold = candidate_threshold
         self.max_spans = max_spans
         self.max_token_chars = max_token_chars
-        self._terms_by_length = sorted(mapper.db_terms, key=lambda term: (-len(term), term))
 
     def generate(self, text: str) -> tuple[CandidateSpan, ...]:
         spans = []
-        canonical_ranges = self.mapper.canonical_ranges(text)
+        snapshot = self.mapper._index_snapshot
+        canonical_ranges = self.mapper.canonical_ranges(text, _snapshot=snapshot)
         for token_index, match in enumerate(LEXICAL_TOKEN_PATTERN.finditer(text)):
             source = match.group(0)
             overlaps_canonical = any(
                 match.start() < end and match.end() > start
                 for start, end in canonical_ranges
             )
-            alias_replacement, _ = self.mapper.replace_known_aliases(source)
+            alias_replacement, _ = self.mapper.replace_known_aliases(
+                source, _snapshot=snapshot
+            )
             if overlaps_canonical and alias_replacement is None:
                 continue
             if len(source) > self.max_token_chars:
                 continue
-            candidates = self._candidates_for(source)
+            candidates = self._candidates_for(source, snapshot)
             if not candidates:
                 continue
 
@@ -71,7 +77,8 @@ class CandidateGenerator:
                 (
                     candidate.id
                     for candidate in candidates
-                    if candidate.distance == 0.0 and candidate.method in {"direct", "compound"}
+                    if candidate.distance == 0.0
+                    and candidate.method in {"direct", "compound"}
                 ),
                 None,
             )
@@ -89,15 +96,18 @@ class CandidateGenerator:
                 break
         return tuple(spans)
 
-    def _candidates_for(self, source: str) -> tuple[Candidate, ...]:
-        if source in self.mapper.db_terms and self.mapper._direct_target(source) is None:
+    def _candidates_for(self, source: str, snapshot) -> tuple[Candidate, ...]:
+        if (
+            source in snapshot.db_term_set
+            and self.mapper._direct_target(source, _snapshot=snapshot) is None
+        ):
             return ()
 
         by_replacement = {}
 
-        direct_replacement = self._exact_replacement(source)
+        direct_replacement = self._exact_replacement(source, snapshot)
         if direct_replacement and direct_replacement != source:
-            canonical = self._canonical_terms(direct_replacement)
+            canonical = self._canonical_terms(direct_replacement, snapshot)
             if canonical:
                 by_replacement[direct_replacement] = Candidate(
                     id="",
@@ -107,7 +117,9 @@ class CandidateGenerator:
                     method="direct",
                 )
 
-        alias_replacement, canonical = self.mapper.replace_known_aliases(source)
+        alias_replacement, canonical = self.mapper.replace_known_aliases(
+            source, _snapshot=snapshot
+        )
         if alias_replacement and alias_replacement != source and canonical:
             method = "compound" if len(canonical) > 1 else "direct"
             replacement_text = alias_replacement
@@ -123,11 +135,11 @@ class CandidateGenerator:
         # token here would lose particle context (for example ``C++만``) and
         # could reinterpret the bare particle as a number.
         for replacement_text, distance in self.mapper._rank_candidates_normalized(
-            source, limit=self.top_k + 2
+            source, limit=self.top_k + 2, _snapshot=snapshot
         ):
             if replacement_text == source or distance > self.candidate_threshold:
                 continue
-            canonical = self._canonical_terms(replacement_text)
+            canonical = self._canonical_terms(replacement_text, snapshot)
             if not canonical:
                 continue
             candidate = Candidate(
@@ -152,34 +164,34 @@ class CandidateGenerator:
         )
         return tuple(ordered[: self.top_k])
 
-    def _exact_replacement(self, source: str) -> str | None:
-        target = self.mapper.term_mappings.get(source)
-        if target in self.mapper.db_terms:
+    def _exact_replacement(self, source: str, snapshot) -> str | None:
+        target = snapshot.term_mappings.get(source)
+        if target in snapshot.db_term_set:
             return target
 
         base, particle = split_korean_particle(source)
-        target = self.mapper.term_mappings.get(base)
-        if target in self.mapper.db_terms:
+        target = snapshot.term_mappings.get(base)
+        if target in snapshot.db_term_set:
             return target + particle
-        if base in self.mapper.db_terms and particle:
+        if base in snapshot.db_term_set and particle:
             return base + particle
         return None
 
-    def _canonical_terms(self, replacement_text: str) -> tuple[str, ...]:
+    def _canonical_terms(self, replacement_text: str, snapshot) -> tuple[str, ...]:
         base, particle = split_korean_particle(replacement_text)
-        if particle and base in self.mapper.db_terms:
+        if particle and base in snapshot.db_term_set:
             return (base,)
-        if replacement_text in self.mapper.db_terms:
+        if replacement_text in snapshot.db_term_set:
             return (replacement_text,)
 
         parts = base.split()
-        if parts and all(part in self.mapper.db_terms for part in parts):
+        if parts and all(part in snapshot.db_term_set for part in parts):
             return tuple(parts)
 
         # 영어/식별자 target 뒤에 붙은 조사를 안전하게 인식합니다.
-        for term in self._terms_by_length:
+        for term in snapshot.canonical_terms_by_length:
             if replacement_text.startswith(term):
-                suffix = replacement_text[len(term):]
+                suffix = replacement_text[len(term) :]
                 if suffix and split_korean_particle("X" + suffix) == ("X", suffix):
                     return (term,)
         return ()

@@ -4,13 +4,18 @@ include README-EN.md
 include requirements.txt
 recursive-include .github/workflows *.yml
 include evals/run_v2.py
+include evals/run_stt_cer_eval.py
 include evals/cases.jsonl
 include evals/vocabulary.json
+include evals/stt_benchmark_cases.jsonl
+include evals/stt_benchmark_vocab.json
 include examples/db_terms.json
 include examples/v2_quickstart.py
+recursive-include benchmarks *.py
 recursive-include docs *.md
 include docs/index.html
 include docs/script.js
 include docs/styles.css
 recursive-include scripts *.py
+recursive-include skills *.md
 recursive-include tests *.py

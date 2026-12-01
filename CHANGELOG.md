@@ -4,7 +4,37 @@
 
 ## [Unreleased]
 
-릴리스 이후 변경 사항은 여기에 기록합니다.
+## [2.1.0] - 2026-12-01
+
+### Added
+
+- 순수 Python 표준 라이브러리 JSON-RPC 2.0 기반 경량 stdio MCP 서버(`pronunciation_mapper.mcp_server`, 콘솔 엔트리포인트 `pronunciation-mapper-mcp`, 도구 `normalize_asr_query`)와 에이전트 스킬 문서(`skills/pronunciation-mapper/SKILL.md`).
+- 추가 의존성 없는 순수 stdlib HTTP 기반 Apple Silicon MLX provider(`MlxProvider`, `mlx_lm.server` 로컬 OpenAI-compatible API)와 로컬 모델 프리셋(`ollama-qwen3.5`, `ollama-gemma4`, `mlx-qwen3.5`, `mlx-gemma4`).
+- CLI `mcp`·`presets` 서브커맨드 및 `rewrite --preset`·`--provider mlx` 옵션 지원.
+- [`computing-Korean-STT-error-rates`](https://github.com/hyeonsangjeon/computing-Korean-STT-error-rates)(`nlptutti`) 기반 before/after CER·WER·CRR 및 키워드 정확도 평가 runner(`evals/run_stt_cer_eval.py`), `eval` optional dependency, 36건 확장 한국어 STT 벤치마크 코퍼스(`evals/stt_benchmark_cases.jsonl`, `evals/stt_benchmark_vocab.json`).
+- 입력 순서를 보존하고 provider 요청 수를 제한하는 비동기 `rewrite_many()`와 동기 `map_sentences()` batch API.
+- 후보 ranking LRU의 크기 설정, hit/miss 확인, 명시적 초기화 API.
+- 기본 NFC와 선택형 NFKC/비활성화를 지원하는 Unicode normalization 정책.
+- 유사 ASR/G2P/query-rewrite 저장소 조사, 채택 근거와 후속 항목을 기록한 기술 문서와 재현 benchmark.
+
+### Changed
+
+- normalized Levenshtein 결과는 유지하면서 후보 거리 계산을 RapidFuzz 구현으로 가속.
+- vocabulary와 mapping 파생 index를 immutable snapshot으로 완성한 뒤 원자적으로 게시하고 bulk mapping 추가 시 한 번만 재구축.
+- offline/Foundry/Ollama/MLX eval runner(`evals/run_v2.py`)가 bounded batch API, `--concurrency`, `--preset`을 지원하고 report에 동시성 설정을 기록.
+- GitHub Actions CI를 `ubuntu-24.04` 환경의 Python 3.10–3.13 매트릭스로 정렬하고 `pronunciation-mapper-mcp --help` 및 `SKILL.md` frontmatter 검증을 추가.
+
+### Fixed
+
+- 짧은 canonical term(`a`, `id`)이 오탈자 내부에 우연히 포함되면 V1/V2 후보 생성 전체가 차단되던 문제.
+- vocabulary 밖 target을 가진 mapping이 정상 발음 후보까지 오염하던 문제.
+- mapping 갱신과 후보 읽기가 겹칠 때 부분 index 순회로 실패할 수 있던 문제.
+- Foundry의 `incomplete`·`failed`·`cancelled` 응답이 유효한 JSON만 있으면 정상 결정으로 적용될 수 있던 문제.
+
+### Security
+
+- 로컬 provider(`ollama`, `mlx`) 엔드포인트에 기본 loopback-only SSRF 가드(`localhost`, `127.0.0.1`, `[::1]`)를 적용해 외부·RFC1918·클라우드 메타데이터 호스트 및 자격 증명 포함 URL을 차단(`allow_remote=True` 명시 시에만 원격 허용).
+- `MlxProvider` 순수 stdlib HTTP 전송에서 3xx 리다이렉트를 차단해 리다이렉트 기반 SSRF 우회를 방지.
 
 ## [2.0.1] - 2026-07-17
 
@@ -70,7 +100,8 @@
 - Levenshtein 거리, 직접 mapping, 한국어 조사 보존, 숫자 변환.
 - 단어·문장 mapping과 사용자 mapping 저장을 위한 V1 API 및 CLI.
 
-[Unreleased]: https://github.com/hyeonsangjeon/pronunciation-mapper/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/hyeonsangjeon/pronunciation-mapper/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/hyeonsangjeon/pronunciation-mapper/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/hyeonsangjeon/pronunciation-mapper/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/hyeonsangjeon/pronunciation-mapper/compare/315aecf...v2.0.0
 [0.1.0]: https://github.com/hyeonsangjeon/pronunciation-mapper/tree/315aecf

@@ -7,10 +7,76 @@ import os
 import threading
 from typing import Any
 
-from ..errors import InvalidProviderOutputError, ProviderConfigurationError
-from ..models import DECISION_SCHEMA, DecisionRequest, ProviderResponse, parse_provider_payload
+from ..errors import (
+    InvalidProviderOutputError,
+    ProviderConfigurationError,
+    ProviderUnavailableError,
+)
+from ..models import (
+    DECISION_SCHEMA,
+    DecisionRequest,
+    ProviderResponse,
+    parse_provider_payload,
+)
 from ..prompts import SYSTEM_INSTRUCTIONS
 from .base import raise_classified_provider_error
+
+
+_TRANSIENT_RESPONSE_CODES = frozenset(
+    {"server_error", "rate_limit_exceeded", "vector_store_timeout"}
+)
+_SAFE_CONFIGURATION_RESPONSE_CODES = frozenset(
+    {
+        "authentication_error",
+        "deployment_not_found",
+        "invalid_prompt",
+        "invalid_request_error",
+        "model_not_found",
+        "permission_denied",
+    }
+)
+
+
+def _validate_response_status(response: Any) -> None:
+    """Reject terminal or partial responses before reading the output property."""
+    status = getattr(response, "status", None)
+    if status == "completed":
+        return
+    if status is None:
+        raise InvalidProviderOutputError(
+            "Foundry response did not contain a terminal status"
+        )
+    if status == "incomplete":
+        details = getattr(response, "incomplete_details", None)
+        reason = getattr(details, "reason", None)
+        safe_reason = (
+            reason if reason in {"max_output_tokens", "content_filter"} else "unknown"
+        )
+        raise InvalidProviderOutputError(
+            f"Foundry response was incomplete (reason={safe_reason})"
+        )
+    if status == "failed":
+        response_error = getattr(response, "error", None)
+        code = getattr(response_error, "code", None)
+        if code in _TRANSIENT_RESPONSE_CODES:
+            raise ProviderUnavailableError(
+                f"Foundry response failed with a transient error (code={code})"
+            )
+        if isinstance(code, str):
+            safe_code = (
+                code if code in _SAFE_CONFIGURATION_RESPONSE_CODES else "unknown"
+            )
+            raise ProviderConfigurationError(
+                f"Foundry response was rejected (code={safe_code})"
+            )
+        raise InvalidProviderOutputError(
+            "Foundry response failed without an error code"
+        )
+    if status in {"cancelled", "queued", "in_progress"}:
+        raise ProviderUnavailableError(
+            f"Foundry response was not completed (status={status})"
+        )
+    raise InvalidProviderOutputError("Foundry returned an unknown response status")
 
 
 class AzureFoundryProvider:
@@ -33,7 +99,11 @@ class AzureFoundryProvider:
         max_retries: int = 1,
         max_output_tokens: int = 2048,
     ):
-        self.endpoint = endpoint or os.getenv("FOUNDRY_PROJECT_ENDPOINT") or os.getenv("AZURE_AI_PROJECT_ENDPOINT")
+        self.endpoint = (
+            endpoint
+            or os.getenv("FOUNDRY_PROJECT_ENDPOINT")
+            or os.getenv("AZURE_AI_PROJECT_ENDPOINT")
+        )
         self.model = (
             model
             or os.getenv("FOUNDRY_MODEL")
@@ -42,9 +112,17 @@ class AzureFoundryProvider:
             or ""
         )
         self.timeout = _positive_float(timeout, "timeout")
-        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+        if (
+            isinstance(max_retries, bool)
+            or not isinstance(max_retries, int)
+            or max_retries < 0
+        ):
             raise ValueError("max_retries must be a non-negative integer")
-        if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
+        if (
+            isinstance(max_output_tokens, bool)
+            or not isinstance(max_output_tokens, int)
+            or max_output_tokens <= 0
+        ):
             raise ValueError("max_output_tokens must be a positive integer")
         self.max_retries = max_retries
         self.max_output_tokens = max_output_tokens
@@ -64,7 +142,9 @@ class AzureFoundryProvider:
             )
         client = self._ensure_client()
 
-        payload = json.dumps(request.to_provider_payload(), ensure_ascii=False, separators=(",", ":"))
+        payload = json.dumps(
+            request.to_provider_payload(), ensure_ascii=False, separators=(",", ":")
+        )
 
         def call():
             return client.responses.create(
@@ -89,9 +169,17 @@ class AzureFoundryProvider:
         except Exception as error:
             raise_classified_provider_error("Microsoft Foundry", error)
 
-        output_text = getattr(response, "output_text", None)
+        _validate_response_status(response)
+        try:
+            output_text = getattr(response, "output_text", None)
+        except (AttributeError, TypeError, ValueError) as error:
+            raise InvalidProviderOutputError(
+                "Foundry response output could not be read"
+            ) from error
         if not isinstance(output_text, str) or not output_text.strip():
-            raise InvalidProviderOutputError("Foundry response did not contain output_text")
+            raise InvalidProviderOutputError(
+                "Foundry response did not contain output_text"
+            )
         try:
             parsed = json.loads(output_text)
         except json.JSONDecodeError as error:
@@ -125,7 +213,9 @@ class AzureFoundryProvider:
         try:
             if credential is None:
                 credential = DefaultAzureCredential()
-            project_client = AIProjectClient(endpoint=self.endpoint, credential=credential)
+            project_client = AIProjectClient(
+                endpoint=self.endpoint, credential=credential
+            )
             client = project_client.get_openai_client(
                 timeout=self.timeout,
                 max_retries=self.max_retries,

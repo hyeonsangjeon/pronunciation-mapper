@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""동일 golden set을 offline, Microsoft Foundry, Ollama에서 비교 실행합니다."""
+"""동일 golden set을 offline, Microsoft Foundry, Ollama, Apple Silicon MLX에서 비교 실행합니다."""
 
 import argparse
 import asyncio
@@ -22,7 +22,9 @@ if str(ROOT) not in sys.path:
 from pronunciation_mapper import __version__  # noqa: E402
 from pronunciation_mapper.v2 import (  # noqa: E402
     AgenticPronunciationMapper,
+    LOCAL_PRESETS,
     ProviderUnavailableError,
+    get_local_preset,
 )
 
 
@@ -31,14 +33,47 @@ class OfflineProvider:
     model = "deterministic-fallback"
 
     async def decide(self, request):
-        raise ProviderUnavailableError("offline eval intentionally uses deterministic fallback")
+        raise ProviderUnavailableError(
+            "offline eval intentionally uses deterministic fallback"
+        )
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description="Pronunciation Mapper V2 golden-set evaluation")
-    parser.add_argument("--provider", choices=["offline", "azure", "ollama"], default="offline")
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Pronunciation Mapper V2 golden-set evaluation"
+    )
+    parser.add_argument(
+        "--provider",
+        choices=["offline", "azure", "ollama", "mlx"],
+        default=None,
+        help="provider (default: derived from --preset, otherwise offline)",
+    )
+    parser.add_argument(
+        "--preset",
+        choices=sorted(LOCAL_PRESETS),
+        default=None,
+        help="local Ollama/MLX preset (e.g. ollama-qwen3.5, mlx-gemma4)",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="optional model override for azure, ollama, or mlx",
+    )
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="optional loopback endpoint override for ollama or mlx",
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        help="maximum number of concurrent rewrite requests (default: 4)",
+    )
     parser.add_argument("--cases", type=Path, default=ROOT / "evals" / "cases.jsonl")
-    parser.add_argument("--vocabulary", type=Path, default=ROOT / "evals" / "vocabulary.json")
+    parser.add_argument(
+        "--vocabulary", type=Path, default=ROOT / "evals" / "vocabulary.json"
+    )
     parser.add_argument("--fail-under", type=float, default=1.0)
     parser.add_argument(
         "--max-fallback-rate",
@@ -58,7 +93,19 @@ def parse_args():
         default=ROOT / "evals" / "results" / "latest.json",
         help="JSON report path",
     )
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.preset:
+        preset_obj = get_local_preset(args.preset)
+        if args.provider is None:
+            args.provider = preset_obj.provider
+        elif args.provider != preset_obj.provider:
+            raise SystemExit(
+                f"--provider {args.provider!r} conflicts with --preset {args.preset!r} "
+                f"(expected {preset_obj.provider!r})"
+            )
+    elif args.provider is None:
+        args.provider = "offline"
+    return args
 
 
 def load_jsonl(path):
@@ -115,10 +162,21 @@ def validate_gate_args(args):
             raise SystemExit(f"--{option} must be between 0 and 1")
     if args.min_provider_results < 0:
         raise SystemExit("--min-provider-results must be at least 0")
+    if args.concurrency < 1:
+        raise SystemExit("--concurrency must be at least 1")
 
 
 def build_report_metadata(args, rows):
     revision, revision_dirty = _git_state()
+    execution = {
+        "provider": args.provider,
+        "models": sorted({row["model"] for row in rows if row["model"]}),
+        "credential_mode": _credential_mode(args.provider),
+        "concurrency": args.concurrency,
+    }
+    preset = getattr(args, "preset", None)
+    if preset:
+        execution["preset"] = preset
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "revision": revision,
@@ -135,11 +193,7 @@ def build_report_metadata(args, rows):
                 "sha256": _sha256(args.vocabulary),
             },
         },
-        "execution": {
-            "provider": args.provider,
-            "models": sorted({row["model"] for row in rows if row["model"]}),
-            "credential_mode": _credential_mode(args.provider),
-        },
+        "execution": execution,
         "release_gate": {
             "fail_under": args.fail_under,
             "max_fallback_rate": args.max_fallback_rate,
@@ -164,6 +218,8 @@ def _credential_mode(provider):
         return "none"
     if provider == "ollama":
         return "local-ollama"
+    if provider == "mlx":
+        return "local-mlx"
     configured = os.getenv("AZURE_TOKEN_CREDENTIALS")
     allowed = {
         "AzureCliCredential",
@@ -203,17 +259,33 @@ async def run(args):
     vocabulary = json.loads(args.vocabulary.read_text(encoding="utf-8"))
     cases = load_jsonl(args.cases)
     provider = OfflineProvider() if args.provider == "offline" else args.provider
+    provider_options = {}
+    if getattr(args, "preset", None):
+        provider_options["preset"] = args.preset
+    if getattr(args, "model", None):
+        provider_options["model"] = args.model
+    if getattr(args, "host", None):
+        if args.provider == "mlx":
+            provider_options["base_url"] = args.host
+        elif args.provider == "ollama":
+            provider_options["host"] = args.host
+        elif args.provider == "azure":
+            provider_options["endpoint"] = args.host
     mapper = AgenticPronunciationMapper(
         vocabulary["terms"],
         custom_mappings=vocabulary.get("mappings", {}),
         provider=provider,
+        provider_options=provider_options or None,
         fallback_strategy="heuristic",
     )
 
     rows = []
     try:
-        for case in cases:
-            result = await mapper.rewrite(case["input"])
+        results = await mapper.rewrite_many(
+            (case["input"] for case in cases),
+            max_concurrency=args.concurrency,
+        )
+        for case, result in zip(cases, results, strict=True):
             passed = result.rewritten_text == case["expected"]
             rows.append(
                 {
@@ -240,6 +312,7 @@ async def run(args):
     expected_provider = {
         "azure": "azure-foundry",
         "ollama": "ollama",
+        "mlx": "mlx",
     }.get(args.provider)
     provider_result_count = sum(
         not row["fallback_used"] and row["provider"] == expected_provider
@@ -248,8 +321,12 @@ async def run(args):
     metrics = {
         "case_count": len(rows),
         "exact_accuracy": passed_count / len(rows) if rows else 0.0,
-        "false_rewrite_rate": false_rewrites / len(preserve_rows) if preserve_rows else 0.0,
-        "fallback_rate": sum(row["fallback_used"] for row in rows) / len(rows) if rows else 0.0,
+        "false_rewrite_rate": false_rewrites / len(preserve_rows)
+        if preserve_rows
+        else 0.0,
+        "fallback_rate": sum(row["fallback_used"] for row in rows) / len(rows)
+        if rows
+        else 0.0,
         "provider_result_count": provider_result_count,
         "latency_p50_ms": round(statistics.median(latencies), 3) if latencies else 0.0,
         "latency_p95_ms": round(percentile(latencies, 0.95), 3),
@@ -264,7 +341,9 @@ async def run(args):
 
     output_path = args.output
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    output_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
     for row in rows:

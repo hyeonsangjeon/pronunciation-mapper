@@ -17,7 +17,18 @@ from .models import (
     ReasonCode,
     RewriteResult,
 )
-from .providers import AzureFoundryProvider, DecisionProvider, OllamaProvider, create_provider
+from .providers import (
+    AzureFoundryProvider,
+    DecisionProvider,
+    LOCAL_PRESETS,
+    LocalPreset,
+    MlxProvider,
+    OllamaProvider,
+    create_provider,
+    get_local_preset,
+    list_local_presets,
+    validate_local_endpoint,
+)
 
 __all__ = [
     "AgenticPronunciationMapper",
@@ -29,6 +40,9 @@ __all__ = [
     "DecisionProvider",
     "DecisionRequest",
     "InvalidProviderOutputError",
+    "LOCAL_PRESETS",
+    "LocalPreset",
+    "MlxProvider",
     "OllamaProvider",
     "ProviderConfigurationError",
     "ProviderError",
@@ -39,4 +53,7 @@ __all__ = [
     "RewriteResult",
     "UnsupportedProviderError",
     "create_provider",
+    "get_local_preset",
+    "list_local_presets",
+    "validate_local_endpoint",
 ]

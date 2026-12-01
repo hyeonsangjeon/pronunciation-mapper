@@ -133,6 +133,31 @@ class TestAgenticPronunciationMapper(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.rewritten_text, "321번 조회")
         self.assertIn("number-normalization-applied", result.diagnostics)
 
+    async def test_unicode_normalization_precedes_candidate_generation(self):
+        provider = ScriptedProvider()
+        mapper = AgenticPronunciationMapper(
+            ["customer"],
+            provider=provider,
+            unicode_normalization="NFKC",
+        )
+
+        result = await mapper.rewrite("ｃｕｓｔｏｍｅｒ")
+
+        self.assertEqual(result.normalized_text, "customer")
+        self.assertEqual(result.rewritten_text, "customer")
+        self.assertIn("unicode-normalization-applied", result.diagnostics)
+        self.assertNotIn("number-normalization-applied", result.diagnostics)
+        self.assertEqual(provider.calls, [])
+
+        bounded = AgenticPronunciationMapper(
+            ["ffi"],
+            provider=provider,
+            unicode_normalization="NFKC",
+            max_input_chars=1,
+        )
+        with self.assertRaisesRegex(ValueError, "normalized text"):
+            await bounded.rewrite("ﬃ")
+
     async def test_partial_alias_keeps_prefix_suffix_and_particle(self):
         provider = ScriptedProvider()
         mapper = AgenticPronunciationMapper(
@@ -202,6 +227,15 @@ class TestAgenticPronunciationMapper(unittest.IsolatedAsyncioTestCase):
             (await mapper.rewrite("transaction 로그")).rewritten_text,
             "transaction 로그",
         )
+
+    async def test_short_canonical_substring_does_not_hide_agent_candidate(self):
+        provider = ScriptedProvider()
+        mapper = AgenticPronunciationMapper(["a", "transaction"], provider=provider)
+
+        result = await mapper.rewrite("tranzaction")
+
+        self.assertEqual(result.rewritten_text, "transaction")
+        self.assertEqual(len(provider.calls), 1)
 
     async def test_particle_like_last_syllable_does_not_pollute_best_candidate(self):
         provider = ScriptedProvider()
