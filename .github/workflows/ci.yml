@@ -17,7 +17,7 @@ concurrency:
 jobs:
   tests:
     name: Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -54,7 +54,7 @@ jobs:
 
   quality:
     name: Eval, package, and Pages
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -91,8 +91,13 @@ jobs:
           --repeats 20
           > evals/results/candidate-benchmark.json
 
-      - name: Build wheel
-        run: python -m build --wheel
+      - name: Build wheel and sdist
+        run: python -m build
+
+      - name: Smoke-test CLI and MCP entrypoints
+        run: |
+          pronunciation-mapper --help >/dev/null
+          pronunciation-mapper-mcp --help >/dev/null
 
       - name: Validate package dependencies
         run: python -m pip check
@@ -108,6 +113,7 @@ jobs:
           name: quality-artifacts-python-3.13
           path: |
             dist/*.whl
+            dist/*.tar.gz
             evals/results/offline-ci.json
             evals/results/candidate-benchmark.json
           if-no-files-found: error

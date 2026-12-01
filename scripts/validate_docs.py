@@ -88,6 +88,27 @@ def validate() -> list[str]:
             errors.append(f"local asset does not exist: {asset}")
 
     errors.extend(validate_markdown_links())
+    errors.extend(validate_skill_files())
+    return errors
+
+
+def validate_skill_files() -> list[str]:
+    errors: list[str] = []
+    skill_path = ROOT / "skills" / "pronunciation-mapper" / "SKILL.md"
+    if not skill_path.is_file():
+        return [f"missing portable skill file: {skill_path.relative_to(ROOT)}"]
+    text = skill_path.read_text(encoding="utf-8")
+    if not text.startswith("---\n"):
+        errors.append("SKILL.md must start with YAML frontmatter")
+        return errors
+    parts = text.split("---\n", 2)
+    if len(parts) < 3:
+        errors.append("SKILL.md YAML frontmatter is not closed")
+        return errors
+    frontmatter = parts[1]
+    for required_key in ("name:", "description:"):
+        if not re.search(rf"(?m)^{re.escape(required_key)}\s*\S", frontmatter):
+            errors.append(f"SKILL.md frontmatter missing required key: {required_key}")
     return errors
 
 
@@ -95,6 +116,9 @@ def validate_markdown_links() -> list[str]:
     errors: list[str] = []
     markdown_paths = [ROOT / "README.md", ROOT / "README-EN.md", ROOT / "CHANGELOG.md"]
     markdown_paths.extend(sorted((ROOT / "docs").rglob("*.md")))
+    skills_dir = ROOT / "skills"
+    if skills_dir.is_dir():
+        markdown_paths.extend(sorted(skills_dir.rglob("*.md")))
 
     for markdown_path in markdown_paths:
         text = markdown_path.read_text(encoding="utf-8")

@@ -10,6 +10,7 @@ from ..errors import InvalidProviderOutputError, ProviderConfigurationError
 from ..models import DECISION_SCHEMA, DecisionRequest, ProviderResponse, parse_provider_payload
 from ..prompts import SYSTEM_INSTRUCTIONS
 from .base import raise_classified_provider_error
+from .presets import validate_local_endpoint
 
 
 class OllamaProvider:
@@ -23,9 +24,20 @@ class OllamaProvider:
         timeout: float = 30.0,
         max_output_tokens: int = 2048,
         keep_alive: str = "5m",
+        allow_remote: bool = False,
         client: Any | None = None,
     ):
-        self.host = host or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
+        raw_host = (
+            host
+            if host is not None
+            else (os.getenv("OLLAMA_HOST") or "http://localhost:11434")
+        )
+        self.allow_remote = bool(allow_remote)
+        self.host = validate_local_endpoint(
+            raw_host,
+            allow_remote=self.allow_remote,
+            provider_name="Ollama",
+        )
         self.model = model or os.getenv("OLLAMA_MODEL") or "qwen3.5:4b"
         self.timeout = _positive_float(timeout, "timeout")
         if (

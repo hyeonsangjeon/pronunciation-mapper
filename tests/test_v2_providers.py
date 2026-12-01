@@ -478,7 +478,9 @@ class TestProviderAdapters(unittest.IsolatedAsyncioTestCase):
 class TestOllamaSyncLoopSafety(unittest.TestCase):
     def test_internal_client_is_created_and_closed_per_event_loop(self):
         PerCallOllamaClient.instances.clear()
-        provider = OllamaProvider(host="http://ollama", model="qwen", timeout=8)
+        provider = OllamaProvider(
+            host="http://ollama", model="qwen", timeout=8, allow_remote=True
+        )
         provider._load_client_class = lambda: PerCallOllamaClient
 
         first = asyncio.run(provider.decide(request_fixture()))
